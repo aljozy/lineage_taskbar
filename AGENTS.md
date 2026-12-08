@@ -10,6 +10,6 @@
 - Respect available system memory during all builds.
 - Create Git restore points before significant modifications.
 - Maintain the recovery procedure in the README.
-- Obtain explicit approval before rebooting the device. Preserve launcher data.
+- Obtain explicit approval before clearing launcher data or rebooting the device.
 - Verify compatibility on an actual device before claiming it.
 - Preserve upstream licensing and attribution.

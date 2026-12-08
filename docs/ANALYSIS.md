@@ -1,0 +1,57 @@
+# LineageOS Taskbar Enabler analysis
+
+## Device and ROM
+
+Read-only ADB inspection on 8 December 2026 identified one authorized device. The launcher was in gesture navigation mode (`NO_BUTTON`, secure navigation mode `2`). The baseline display was 1080 × 2392 at physical density 420, with no size or density override reported.
+
+| Field | Observed |
+|---|---|
+| Device codename | `Galaga` |
+| Android | 17, SDK 37 |
+| LineageOS | `24.0-20261019-UNOFFICIAL-Galaga` |
+| Security patch | `2026-10-01` |
+| Device fingerprint | `Nothing/Galaga/Galaga:16/BP2A.250605.031.A3/2609281137:user/release-keys` |
+| System build fingerprint | `Nothing/lineage_Galaga/Galaga:17/CP2A.260605.016/eng.slot_6:userdebug/release-keys` |
+| Default HOME | `com.android.launcher3/.uioverrides.QuickstepLauncher` |
+| Launcher | `com.android.launcher3`, process `com.android.launcher3`, version 17 (37), Quickstep service `com.android.quickstep.TouchInteractionService` |
+| Launcher APK | `/system_ext/priv-app/Launcher3QuickStep/Launcher3QuickStep.apk`. ADB reported one APK and no splits. |
+| SystemUI | `com.android.systemui`, version 17 (37), `/system_ext/priv-app/SystemUI/SystemUI.apk` |
+| Xposed and root | `vectord` and process name `org.matrix.vector.manager` observed. The manager had no standalone package metadata visible to ADB. Vector's installed version and API are pending a manager check or service handshake. KernelSU manager v3.3.1 (32680) was visible. |
+
+ADB reported a launcher-owned `Taskbar` window. The Quickstep service reported `isPhone:true`, `isTaskbarPresent:false`, `isTaskbarPresentInApps:false`, and taskbar height `0.0px`. These observations establish that Trebuchet already owns the native taskbar window on this ROM and the profile disables the app taskbar. No explicit LineageOS `enable_taskbar` override was returned. The installed launcher's `SettingsModule` enables that URI by default. The module leaves the native setting under LineageOS control.
+
+The pulled launcher APK is in the workspace's `device-dump/Launcher3QuickStep.apk` (21,753,576 bytes, SHA-256 `85267f4a196c84923aba540a7d7f4b3575bdd58aa3b69df56317ec41b050e457`). JADX 1.5.7 examined its two DEX files with one worker and resources disabled. JADX reported errors in the full run, so the selected factory, configuration fields and sizing calls were checked against SDK `dexdump` output as well. No SystemUI APK was needed for this mapping. [JADX release](https://github.com/skylot/jadx/releases/tag/v1.5.7)
+
+## References and toolchain
+
+Sources are read-only checkouts under the workspace's `references/`. Frameworks Base is sparse at `packages/SystemUI`.
+
+| Checkout | Branch | Commit |
+|---|---|---|
+| `pixel-taskbar-enabler` | `main` | `061b93b0d6c208ef4ee5357e3333ee6a8ffdb71c` |
+| `android_packages_apps_Trebuchet` | `lineage-22.2` | `893f247c0e6768ec09288eb95c7b700af1cbf98b` |
+| `android_frameworks_base` | `lineage-24.0` | `2944bd692daa13ad76fdf9a1914f15d62b2f846f` |
+| `libxposed-api` | `master` | `79b75b49255a257d38f67bce2e928649dc2fc6c9` |
+
+CachyOS on an AMD Ryzen 5 5500U reported 5.6 GiB usable RAM, 2.2 GiB available at inspection, 5.6 GiB swap, and 66 GiB workspace disk space. ADB 37.0.3 and Git 2.56.1 were on PATH. The host already had Corretto JDK 21.0.13.1, Gradle 8.13, AGP 8.13.2 artifacts, Android platform 36, and Build Tools 36.0.0. IntelliJ also bundles JBR 25.0.4. SDK 37, Gradle 9.3.1, and Apktool were not located. The standalone build targets SDK 36 so it can reuse the local toolchain. Runtime hooks are restricted to SDK 37. The user approved the temporary JADX download.
+
+## Pixel upstream and Trebuchet mapping
+
+Pixel Taskbar Enabler is GPLv3 and uses Java hooks, a Views UI, and a Gradle Kotlin DSL project with app and annotation-processing modules. Its wrapper pins Gradle 9.3.1 and AGP 9.1.0 with SDK 37. Its modern entry point is `XPLauncher` with API 101 metadata, libxposed API 101.0.1, service 101.0.0, and static Pixel Launcher and SystemUI scope. It also declares legacy Xposed metadata and compile-only API 82. Upstream waits on provider-backed preferences, uses `taskBarMode=1` to enable, and can restart both Pixel Launcher and SystemUI through a root shell. [Pixel Taskbar Enabler](https://github.com/beymans-code/pixel-taskbar-enabler)
+
+The standalone project adapts its Java module entry, native taskbar approach, Views settings, and modern API 101 metadata. The module uses framework-provided local remote preferences for the boolean switch and Xposed logs for hook diagnostics. Upstream tablet and large-screen changes affect more than taskbar availability. Its root restart, recents, styling, bubbles and network/update features are outside scope. Local libxposed source documents API 102 as well, but the module consumes only the upstream's published 101 API and service. [Vector release notes](https://github.com/JingMatrix/Vector/releases)
+
+| Upstream class/method | Trebuchet equivalent | Verification evidence | Required modification |
+|---|---|---|---|
+| Pixel-targeted `com.android.launcher3.Flags.enableTaskbarOnPhones()` | Installed taskbar availability is computed in `DeviceProperties$Factory.createDeviceProperties(LauncherDisplayInfo, WindowBounds, DeviceConfiguration, boolean): DeviceProperties` | Installed DEX calls the factory with the builder's `WindowManagerProxy.isTaskbarDrawnInProcess()` result. The factory sets availability for `isLargeScreen && drawInProcess`. The older checkout instead references `com.android.wm.shell.Flags.enableTinyTaskbar()` in `DeviceProfile`. | Hook the verified factory and update only its returned profile's taskbar flag on eligible phone requests. |
+| `LauncherDisplayInfo.isTablet()` | `LauncherDisplayInfo.isLargeScreen(WindowBounds): boolean` on device. The older checkout uses `DisplayController.Info.isTablet(WindowBounds): boolean` and a 600 dp threshold. | Installed factory stores both `isLargeScreen` and `isPhone` as native profile values. | Preserve the native classification. |
+| `TaskbarConfiguration` and `DeviceProperties` constructor hooks | `com.android.launcher3.deviceprofile.TaskbarConfiguration(boolean)`, `isTaskbarPresent(): boolean`, and the factory's returned `DeviceProperties` | Installed DEX confirms the boolean instance field and getter. The factory constructs the value before `DeviceProfile` uses it for `TaskbarProfile.Factory.createTaskbarProfile` and size calculation. A separate default `DeviceProfile()` also creates a disabled configuration. | Update the factory's taskbar configuration before it reaches profile construction. Preserve the fallback constructor. |
+| Pixel taskbar lifecycle and state hooks | Installed `TaskbarManagerImpl.recreateTaskbarForDisplay(PerDisplayTaskbarResource, int, String): void` and `TaskbarActivityContext.init(TaskbarSharedState, boolean, int): void` | The installed manager uses the same profile availability and preserves the SystemUI navigation-bar-disabled state check. The older checkout has `TaskbarManager.recreateTaskbar(): void` and `TaskbarActivityContext.init(TaskbarSharedState): void`. | Use native lifecycle and settings gates. |
+| Pixel view and stash hooks | Installed `TaskbarViewController`, `TaskbarStashController`, `TaskbarInsetsController`, `TaskbarLauncherStateController` and `com.android.quickstep.InputConsumerUtils` | Installed input selection checks taskbar availability, phone mode and stashed launcher state before creating `TaskbarUnstashInputConsumer`. The insets controller still manages the native window's inset providers. | Preserve native gesture dispatch, application launches, stashing, transitions and insets. |
+| Pixel `SystemUiActivator` | Native `SystemUiProxy.notifyTaskbarStatus(boolean, boolean): void` | The installed launcher already owns the taskbar window and communicates with SystemUI. Pixel's separate SystemUI code targets bubbles and overflow. | Scope to the installed launcher package and main process only. |
+
+## Implemented strategy and limits
+
+The module validates the factory signature and all referenced fields before installing one launcher-process interceptor. It reads the disabled-by-default framework preference at launcher initialization. When enabled, the interceptor updates the fresh `TaskbarConfiguration` only for a phone profile requested with gesture navigation, launcher-side drawing, and no external or multi-display layout. The rest of the original profile remains native. The app requests a launcher restart after changing the preference so cached profiles are rebuilt.
+
+The installed `TaskbarModeUtil` chooses transient mode for unpinned gesture navigation and allows native pinning. Some installed controller paths still explicitly consult phone mode or the phone classification. For example, `TaskbarUiState.isTransientTaskbar()` requires a non-phone profile, while `TaskbarActivityContext.isTransientTaskbar()` tests taskbar availability as part of its phone-mode check. In-app unstash, rotation, lock and unlock, launcher stability and window insets require physical verification. Runtime checks must also confirm Vector's remote preferences and the reflective update of the taskbar boolean. See the [device test matrix](TEST_RESULTS.md).

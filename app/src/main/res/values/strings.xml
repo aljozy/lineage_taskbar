@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">LineageOS Taskbar Enabler</string>
+    <string name="app_version">Version %1$s</string>
+    <string name="enable_taskbar">Enable Taskbar</string>
+    <string name="restart_launcher">Restart Launcher</string>
+    <string name="view_logs">View Local Logs</string>
+    <string name="launcher_match">Android 17 with Trebuchet detected. See Vector logs for the launcher hook check.</string>
+    <string name="launcher_unsupported">Requires Android 17 and the LineageOS Quickstep launcher as the default Home app.</string>
+    <string name="xposed_waiting">Waiting for Xposed. Enable the module and its Trebuchet scope in the Xposed manager.</string>
+    <string name="xposed_scope_missing">Xposed is connected. Select Trebuchet in the module scope.</string>
+    <string name="xposed_connected">Xposed connected · %1$s API %2$d</string>
+    <string name="xposed_remote_unavailable">This Xposed connection does not provide remote preferences.</string>
+    <string name="xposed_read_failed">Could not read Xposed preferences. Reopen the app after checking the Xposed manager.</string>
+    <string name="preference_failed">Could not save Enable Taskbar.</string>
+    <string name="preference_saved">Preference saved. Restart Trebuchet to apply it.</string>
+    <string name="restart_message">Open Trebuchet app info, tap Force stop, then press Home to launch it again. If Force stop is unavailable, use the ADB commands in the project README.</string>
+    <string name="open_app_info">Open App Info</string>
+    <string name="log_hint">Launcher diagnostics use the LineageTaskbar tag in the Xposed manager logs.</string>
+    <string name="log_connected">Xposed service connected.</string>
+    <string name="log_disconnected">Xposed service disconnected.</string>
+    <string name="log_enabled">Saved Enable Taskbar on.</string>
+    <string name="log_disabled">Saved Enable Taskbar off.</string>
+</resources>
