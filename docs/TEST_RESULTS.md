@@ -15,7 +15,7 @@ On 0.1.0, Trebuchet logged `Launcher signature verified. Enable Taskbar is off.`
 
 | ID | Check | Result |
 |---|---|---|
-| TC-01 | Install APK | Passed on 0.1.4. ADB installed the signed update and the module settings activity launched. |
+| TC-01 | Install APK | Passed on 0.1.4 and 0.1.5. ADB installed both builds and both settings activities opened. Vector connects on 0.1.5, but returned a scope without Trebuchet after the reinstall. |
 | TC-02 | Original behavior with switch off | Passed. Vector loaded the module and the launcher profile still reported no app taskbar and zero taskbar height. |
 | TC-03 | Enable native taskbar | Passed on 0.1.4. Native pinned taskbar reported `isTaskbarPresent:true` (147 px). |
 | TC-04 | Access taskbar in an app | Passed on 0.1.4. A foreground app had a visible 189 px taskbar window with `navigation_bar_hint=0`. On 0.1.3 the same hidden-pill window was 0 px. |
@@ -33,4 +33,4 @@ On 0.1.0, Trebuchet logged `Launcher signature verified. Enable Taskbar is off.`
 | TC-16 | Disable module and restore launcher behavior | Not tested |
 | TC-17 | Inspect application insets | 0.1.4 provided a 147 px bottom navigation inset. The settings screen and native taskbar were visually distinct in the bottom-screen capture. Broader app layout coverage is pending. |
 | TC-18 | Unsupported hooks preserve launcher behavior | Not tested on a physical unsupported build. A host check verified that a missing class, mismatched return type, secondary process, and unsupported SDK register no hooks. |
-| TC-19 | Change native Always show taskbar mode | Failed on 0.1.4 because the module forced the pinning preference. Retest on 0.1.5 pending. |
+| TC-19 | Change native Always show taskbar mode | Failed on 0.1.4 because the module forced the pinning preference. Retest on 0.1.5 pending explicit scope selection in Vector. |
