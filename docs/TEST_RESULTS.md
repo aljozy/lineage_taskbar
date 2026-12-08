@@ -5,8 +5,8 @@ Target device and baseline are documented in [ANALYSIS.md](ANALYSIS.md).
 ## Debug build verification
 
 - Gradle Wrapper 8.13 completed `:app:assembleDebug` with JDK 21, AGP 8.13.2, SDK 36 and Build Tools 36.0.0 using at most two workers. The build reused a temporary offline dependency cache. The SDK's embedded platform-tools directory was absent and ADB was available separately on the host.
-- The signed APK is `app/build/outputs/apk/debug/app-debug.apk` (2,481,702 bytes). SHA-256 `45271666176cc2a0ef2f83aa2d93ff3ed8ac1dfe8a003ca55ed56130b897dd64`. APK Signature Scheme v2 and ZIP alignment verified.
-- APK metadata identifies `io.github.lineagetaskbar.enabler` version 0.1.4. Xposed metadata declares `TaskbarModule` as its entry point, API 101, and static scope limited to `com.android.launcher3`. The entry point is present in DEX. The Xposed hook API is compile-only.
+- The signed APK is `app/build/outputs/apk/debug/app-debug.apk` (2,485,738 bytes). SHA-256 `54a5b019bc9c193b7854ecfb9f0e8e196799a0bf3965ccf01cc52101a8ed0d5a`. APK Signature Scheme v2 and ZIP alignment verified.
+- APK metadata identifies `io.github.lineagetaskbar.enabler` version 0.1.5. Xposed metadata declares `TaskbarModule` as its entry point, API 101, and static scope limited to `com.android.launcher3`. The entry point is present in DEX. The Xposed hook API is compile-only.
 - The packaged manifest requests zero Android permissions, including no Internet access. It contains the settings activity, HOME intent visibility query and libxposed's local Binder provider. The runtime dependency tree contains libxposed service and interface, Kotlin standard library, and JetBrains annotations.
 
 ## Physical device tests
@@ -20,9 +20,9 @@ On 0.1.0, Trebuchet logged `Launcher signature verified. Enable Taskbar is off.`
 | TC-03 | Enable native taskbar | Passed on 0.1.4. Native pinned taskbar reported `isTaskbarPresent:true` (147 px). |
 | TC-04 | Access taskbar in an app | Passed on 0.1.4. A foreground app had a visible 189 px taskbar window with `navigation_bar_hint=0`. On 0.1.3 the same hidden-pill window was 0 px. |
 | TC-05 | Launch an app from taskbar | Passed on 0.1.4. Tapping the Phone taskbar icon opened the system Dialer. No call was placed. |
-| TC-06 | Return Home | Not tested |
-| TC-07 | Open Recents | Not tested |
-| TC-08 | Use gesture navigation | Inconclusive. An injected bottom-edge swipe from Dialer did not confirm a Home transition. Retest with the pill hidden. |
+| TC-06 | Return Home | Passed on 0.1.4. Quickstep logged `onSettledOnEndTarget HOME` after a bottom-edge swipe from the module app. |
+| TC-07 | Open Recents | Passed on 0.1.4. The app-switch input produced Trebuchet's `FLAG_IN_OVERVIEW` state. |
+| TC-08 | Use gesture navigation | Home gesture passed on 0.1.4 with the pill off. Recents was tested separately with the app-switch input. |
 | TC-09 | Rotate device | Not tested |
 | TC-10 | Lock and unlock | Not tested |
 | TC-11 | Restart launcher and check preference | Passed on 0.1.4. The enabled preference persisted and the hook loaded in the restarted Trebuchet process. |
@@ -33,3 +33,4 @@ On 0.1.0, Trebuchet logged `Launcher signature verified. Enable Taskbar is off.`
 | TC-16 | Disable module and restore launcher behavior | Not tested |
 | TC-17 | Inspect application insets | 0.1.4 provided a 147 px bottom navigation inset. The settings screen and native taskbar were visually distinct in the bottom-screen capture. Broader app layout coverage is pending. |
 | TC-18 | Unsupported hooks preserve launcher behavior | Not tested on a physical unsupported build. A host check verified that a missing class, mismatched return type, secondary process, and unsupported SDK register no hooks. |
+| TC-19 | Change native Always show taskbar mode | Failed on 0.1.4 because the module forced the pinning preference. Retest on 0.1.5 pending. |

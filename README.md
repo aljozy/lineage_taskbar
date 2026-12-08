@@ -25,7 +25,7 @@ adb shell am force-stop com.android.launcher3
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n com.android.launcher3/.uioverrides.QuickstepLauncher
 ```
 
-In supported apps, Trebuchet displays its native pinned taskbar. The gesture-pill setting can remain hidden. **View Local Logs** shows settings activity. Open the Xposed framework log and look for `LineageTaskbar` to see hook status.
+In supported apps, Trebuchet uses its native taskbar. The module defaults to pinned mode until you choose a mode through Trebuchet’s **Always show taskbar** toggle. The gesture pill can stay hidden. **View Local Logs** shows settings activity. Open the Xposed framework log and look for `LineageTaskbar` to see hook status.
 
 ## Recovery
 
