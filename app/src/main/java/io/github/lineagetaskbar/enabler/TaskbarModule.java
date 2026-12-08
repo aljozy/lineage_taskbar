@@ -16,6 +16,11 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -30,7 +35,13 @@ public final class TaskbarModule extends XposedModule {
 
     private String process;
     private final AtomicBoolean hookFailed = new AtomicBoolean();
-    private final AtomicBoolean availabilityApplied = new AtomicBoolean();
+    private final ThreadLocal<ProfileRequest> profileRequest = new ThreadLocal<>();
+    private final ThreadLocal<Boolean> buildingTaskbarProfile = new ThreadLocal<>();
+    private final Set<Object> privateProfiles = Collections.synchronizedSet(
+            Collections.newSetFromMap(new WeakHashMap<>()));
+    private final Set<Object> taskbarContexts = Collections.synchronizedSet(
+            Collections.newSetFromMap(new WeakHashMap<>()));
+    private final AtomicBoolean availabilityLogged = new AtomicBoolean();
     private final AtomicBoolean pinningLogged = new AtomicBoolean();
     private final AtomicBoolean windowSizeLogged = new AtomicBoolean();
 
@@ -49,6 +60,7 @@ public final class TaskbarModule extends XposedModule {
             log(Log.WARN, LOG_TAG, "Unsupported Android SDK. Native launcher behavior retained.");
             return;
         }
+        List<HookHandle> installed = new ArrayList<>();
         try {
             ClassLoader loader = param.getClassLoader();
             Class<?> factory = Class.forName(PROFILE_PACKAGE + "DeviceProperties$Factory", false, loader);
@@ -82,6 +94,21 @@ public final class TaskbarModule extends XposedModule {
                     taskbarPackage + "TaskbarActivityContext", false, loader);
             Class<?> taskbarProfile = Class.forName(PROFILE_PACKAGE + "TaskbarProfile", false, loader);
             Class<?> sharedState = Class.forName(taskbarPackage + "TaskbarSharedState", false, loader);
+            Class<?> profile = Class.forName(LAUNCHER_PACKAGE + ".DeviceProfile", false, loader);
+            Class<?> invariantProfile = Class.forName(
+                    LAUNCHER_PACKAGE + ".InvariantDeviceProfile", false, loader);
+            Class<?> manager = Class.forName(taskbarPackage + "TaskbarManagerImpl", false, loader);
+            Class<?> displayResource = Class.forName(
+                    taskbarPackage + "PerDisplayTaskbarResource", false, loader);
+            Method recreate = instanceMethod(manager, "recreateTaskbarForDisplay", void.class,
+                    displayResource, int.class, String.class);
+            Method getWindowContext = instanceMethod(
+                    displayResource, "getWindowContext", Context.class);
+            Method getDisplayId = instanceMethod(displayResource, "getDisplayId", int.class);
+            Method getProfile = instanceMethod(invariantProfile, "getDeviceProfile", profile, Context.class);
+            Method copy = instanceMethod(profile, "copy", profile);
+            Method profileProperties = instanceMethod(profile, "getDeviceProperties", properties);
+            Method apply = instanceMethod(taskbarContext, "applyDeviceProfile", void.class, profile);
             Method init = instanceMethod(taskbarContext, "init", void.class,
                     sharedState, boolean.class, int.class);
             Method defaultSize = instanceMethod(taskbarContext, "getDefaultTaskbarWindowSize", int.class);
@@ -119,13 +146,85 @@ public final class TaskbarModule extends XposedModule {
             }
 
             deoptimizeModeCallers(loader, display, properties, taskbarContext,
-                    init, togglePin, taskbarAllowsStash, proxyAllowsStash);
+                    recreate, init, togglePin, taskbarAllowsStash, proxyAllowsStash);
+
+            // The manager consumes a private profile. The invariant profile cache remains stock.
+            installed.add(hook(recreate).setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        Object resource = chain.getArg(0);
+                        if ((int) getDisplayId.invoke(resource) != 0) {
+                            return chain.proceed();
+                        }
+                        ProfileRequest previous = profileRequest.get();
+                        profileRequest.set(new ProfileRequest(getWindowContext.invoke(resource)));
+                        try {
+                            return chain.proceed();
+                        } finally {
+                            if (previous == null) {
+                                profileRequest.remove();
+                            } else {
+                                profileRequest.set(previous);
+                            }
+                        }
+                    }));
+
+            installed.add(hook(getProfile).setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        Object original = chain.proceed();
+                        ProfileRequest request = profileRequest.get();
+                        if (request == null || request.window != chain.getArg(0)
+                                || !profile.isInstance(original) || hookFailed.get()) {
+                            return original;
+                        }
+                        Boolean previous = buildingTaskbarProfile.get();
+                        try {
+                            Object originalProperties = profileProperties.invoke(original);
+                            Object originalTaskbar = taskbarConfiguration.get(originalProperties);
+                            if (!phone.getBoolean(originalProperties) || present.getBoolean(originalTaskbar)) {
+                                return original;
+                            }
+                            buildingTaskbarProfile.set(true);
+                            Object result = copy.invoke(original);
+                            Object copiedProperties = profileProperties.invoke(result);
+                            if (result != original
+                                    && present.getBoolean(taskbarConfiguration.get(copiedProperties))) {
+                                privateProfiles.add(result);
+                                request.enabled = true;
+                                if (availabilityLogged.compareAndSet(false, true)) {
+                                    log(Log.INFO, LOG_TAG, "Created a private phone taskbar profile.");
+                                }
+                                return result;
+                            }
+                        } catch (ReflectiveOperationException | RuntimeException error) {
+                            logHookFailure(error);
+                        } finally {
+                            restoreProfileBuild(previous);
+                        }
+                        return original;
+                    }));
+
+            installed.add(hook(apply).setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        if (!privateProfiles.contains(chain.getArg(0)) || hookFailed.get()) {
+                            return chain.proceed();
+                        }
+                        taskbarContexts.add(chain.getThisObject());
+                        Boolean previous = buildingTaskbarProfile.get();
+                        buildingTaskbarProfile.set(true);
+                        try {
+                            return chain.proceed();
+                        } finally {
+                            restoreProfileBuild(previous);
+                        }
+                    }));
 
             // Default to the native pinned bar until the user chooses a mode in Trebuchet.
-            HookHandle pinningHook = hook(getPreference)
+            installed.add(hook(getPreference)
                     .setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                         Object original = chain.proceed();
-                        if (Boolean.FALSE.equals(original) && availabilityApplied.get()
+                        ProfileRequest request = profileRequest.get();
+                        if (Boolean.FALSE.equals(original) && request != null
+                                && (request.enabled || Boolean.TRUE.equals(buildingTaskbarProfile.get()))
                                 && !hookFailed.get()) {
                             try {
                                 Object preference = chain.getArg(0);
@@ -144,36 +243,33 @@ public final class TaskbarModule extends XposedModule {
                             }
                         }
                         return original;
-                    });
-            HookHandle windowHook = null;
-            HookHandle stashHook = null;
-            try {
-                // The stock auto-stash check still excludes phone profiles from transient mode.
-                stashHook = hook(allowStash)
+                    }));
+
+            // Reuse native stashing and bottom-edge reveal for the private phone taskbar.
+            installed.add(hook(allowStash)
                         .setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                             Object original = chain.proceed();
-                            if (!Boolean.FALSE.equals(original) || !availabilityApplied.get()
-                                    || hookFailed.get()) {
+                            if (!Boolean.FALSE.equals(original) || hookFailed.get()) {
                                 return original;
                             }
                             try {
                                 Object context = activity.get(chain.getThisObject());
-                                if (Boolean.FALSE.equals(phoneMode.invoke(context))
-                                        && Boolean.TRUE.equals(transientMode.invoke(context))) {
+                                if (ownsTaskbar(context)
+                                        && Boolean.FALSE.equals(phoneMode.invoke(context))) {
                                     return true;
                                 }
                             } catch (ReflectiveOperationException | RuntimeException error) {
                                 logHookFailure(error);
                             }
                             return original;
-                        });
-                // LineageOS returns a zero-size window when its navigation hint is hidden.
+                        }));
+
+            // LineageOS returns a zero-size window when its navigation hint is hidden.
                 // Use the native profile dimensions without touching the hint or handle.
-                windowHook = hook(defaultSize)
+            installed.add(hook(defaultSize)
                         .setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                             Object original = chain.proceed();
-                            if (!Integer.valueOf(0).equals(original) || !availabilityApplied.get()
-                                    || hookFailed.get()) {
+                            if (!Integer.valueOf(0).equals(original) || !ownsTaskbar(chain.getThisObject())) {
                                 return original;
                             }
                             Object context = chain.getThisObject();
@@ -181,17 +277,17 @@ public final class TaskbarModule extends XposedModule {
                                 boolean transientBar = Boolean.TRUE.equals(transientMode.invoke(context));
                                 if (Boolean.FALSE.equals(phoneMode.invoke(context))
                                         && (transientBar || Boolean.TRUE.equals(pinned.invoke(context)))) {
-                                    Method getProfile = transientBar ? transientProfile : persistentProfile;
-                                    Object profile = getProfile.invoke(context);
-                                    if (profile != null) {
-                                        int barHeight = (int) height.invoke(profile);
+                                    Method variant = transientBar ? transientProfile : persistentProfile;
+                                    Object dimensions = variant.invoke(context);
+                                    if (dimensions != null) {
+                                        int barHeight = (int) height.invoke(dimensions);
                                         if (barHeight > 0) {
                                             if (windowSizeLogged.compareAndSet(false, true)) {
                                                 log(Log.INFO, LOG_TAG,
                                                         "Sized native taskbar window with the gesture pill hidden.");
                                             }
                                             return barHeight + (transientBar
-                                                    ? 2 * (int) bottomMargin.invoke(profile)
+                                                    ? 2 * (int) bottomMargin.invoke(dimensions)
                                                     : (int) cornerRadius.invoke(context));
                                         }
                                     }
@@ -200,10 +296,12 @@ public final class TaskbarModule extends XposedModule {
                                 logHookFailure(error);
                             }
                             return original;
-                        });
-                hook(create).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                        }));
+
+            installed.add(hook(create).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object result = chain.proceed();
-                    if (hookFailed.get() || !properties.isInstance(result)
+                    if (!Boolean.TRUE.equals(buildingTaskbarProfile.get())
+                            || hookFailed.get() || !properties.isInstance(result)
                             || !Boolean.TRUE.equals(chain.getArg(3))) {
                         return result;
                     }
@@ -214,30 +312,94 @@ public final class TaskbarModule extends XposedModule {
                             Object nativeTaskbar = taskbarConfiguration.get(result);
                             if (!present.getBoolean(nativeTaskbar)) {
                                 present.setBoolean(nativeTaskbar, true);
-                                if (availabilityApplied.compareAndSet(false, true)) {
-                                    log(Log.INFO, LOG_TAG, "Enabled native taskbar availability on a phone profile.");
-                                }
                             }
                         }
                     } catch (IllegalAccessException | RuntimeException error) {
                         logHookFailure(error);
                     }
                     return result;
-                });
-                log(Log.INFO, LOG_TAG, "Installed launcher taskbar availability, native modes and window size hooks.");
-            } catch (RuntimeException | LinkageError error) {
-                if (windowHook != null) {
-                    windowHook.unhook();
-                }
-                if (stashHook != null) {
-                    stashHook.unhook();
-                }
-                pinningHook.unhook();
-                throw error;
-            }
+                }));
+            stopSharedProfileUpdates(loader, taskbarPackage, profile, taskbarContext, installed);
+            installInsets(loader, taskbarPackage, stash, activity, transientMode, installed);
+            log(Log.INFO, LOG_TAG, "Installed isolated launcher taskbar hooks.");
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+            for (int i = installed.size() - 1; i >= 0; i--) {
+                installed.get(i).unhook();
+            }
             log(Log.WARN, LOG_TAG, "Taskbar hook unavailable: " + error.getClass().getSimpleName());
         }
+    }
+
+    private static final class ProfileRequest {
+        final Object window;
+        boolean enabled;
+
+        ProfileRequest(Object window) {
+            this.window = window;
+        }
+    }
+
+    private void restoreProfileBuild(Boolean previous) {
+        if (previous == null) {
+            buildingTaskbarProfile.remove();
+        } else {
+            buildingTaskbarProfile.set(previous);
+        }
+    }
+
+    private boolean ownsTaskbar(Object context) {
+        return context != null && !hookFailed.get() && taskbarContexts.contains(context);
+    }
+
+    private void stopSharedProfileUpdates(ClassLoader loader, String taskbarPackage,
+            Class<?> profile, Class<?> taskbarContext, List<HookHandle> installed)
+            throws ReflectiveOperationException {
+        Class<?> baseUi = Class.forName(taskbarPackage + "TaskbarUIController", false, loader);
+        Class<?> launcherUi = Class.forName(
+                taskbarPackage + "LauncherTaskbarUIController", false, loader);
+        Class<?> controllers = Class.forName(taskbarPackage + "TaskbarControllers", false, loader);
+        Field group = publicInstanceField(baseUi, "mControllers", controllers);
+        Field context = publicInstanceField(controllers, "taskbarActivityContext", taskbarContext);
+        Method getProfile = instanceMethod(taskbarContext, "getDeviceProfile", profile);
+        Method stashedChanged = instanceMethod(
+                launcherUi, "onStashedInAppChanged", void.class, profile);
+        installed.add(hook(stashedChanged).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object taskbar = context.get(group.get(chain.getThisObject()));
+                    return ownsTaskbar(taskbar)
+                            ? chain.proceed(new Object[]{getProfile.invoke(taskbar)})
+                            : chain.proceed();
+                }));
+    }
+
+    private void installInsets(ClassLoader loader, String taskbarPackage, Class<?> stash,
+            Field activity, Method transientMode, List<HookHandle> installed)
+            throws ReflectiveOperationException {
+        Method contentHeight = instanceMethod(stash, "getContentHeightToReportToApps", int.class);
+        Method touchableHeight = instanceMethod(stash, "getTouchableHeight", int.class);
+        Method stashed = instanceMethod(stash, "isStashed", boolean.class);
+        Method inApp = instanceMethod(stash, "isInApp", boolean.class);
+        Class<?> controller = Class.forName(taskbarPackage + "TaskbarInsetsController", false, loader);
+        Class<?> provider = Class.forName("android.view.InsetsFrameProvider", false, loader);
+        Method setProvider = instanceMethod(controller, "setProviderInsets", void.class,
+                provider, int.class, int.class);
+        requireDeoptimization(setProvider);
+        installed.add(hook(contentHeight).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object original = chain.proceed();
+                    Object controllerObject = chain.getThisObject();
+                    Object context = activity.get(controllerObject);
+                    if (!ownsTaskbar(context)) {
+                        return original;
+                    }
+                    // Transient taskbar normally reports only the stashed height to apps.
+                    if (Boolean.TRUE.equals(transientMode.invoke(context))
+                            && Boolean.TRUE.equals(inApp.invoke(controllerObject))
+                            && Boolean.FALSE.equals(stashed.invoke(controllerObject))) {
+                        return Math.max((int) original, (int) touchableHeight.invoke(controllerObject));
+                    }
+                    return original;
+                }));
     }
 
     private void deoptimizeModeCallers(ClassLoader loader, Class<?> display, Class<?> properties,

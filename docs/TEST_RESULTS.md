@@ -34,3 +34,32 @@ On 0.1.0, Trebuchet logged `Launcher signature verified. Enable Taskbar is off.`
 | TC-17 | Inspect application insets | 0.1.4 provided a 147 px bottom navigation inset. The settings screen and native taskbar were visually distinct in the bottom-screen capture. Broader app layout coverage is pending. |
 | TC-18 | Unsupported hooks preserve launcher behavior | Not tested on a physical unsupported build. A host check verified that a missing class, mismatched return type, secondary process, and unsupported SDK register no hooks. |
 | TC-19 | Change native Always show taskbar mode | Failed on 0.1.4 because the module forced the pinning preference. Retest on 0.1.5 pending explicit scope selection in Vector. |
+
+## Alpha v2 regression matrix
+
+Galaga baseline after the approved Vector disable and Trebuchet restart. Density 420, size 1080 × 2392, gesture navigation, hidden pill, 159 × 221 px workspace cells, 147 px workspace icons and 242 px hotseat bar. The old launcher process retained the Alpha v1 taskbar until restart. The new process reported the ROM phone state with no app taskbar.
+
+| ID | Scenario | Result |
+|---|---|---|
+| TC-01 | Enable taskbar | Pending Alpha v2 build test |
+| TC-02 | Disable master switch | Not tested |
+| TC-03 | Manually hide | Not tested |
+| TC-04 | Reveal | Not tested |
+| TC-05 | Auto-hide off | Not tested |
+| TC-06 | Auto-hide on | Not tested |
+| TC-07 | Compare homescreen spacing | Alpha v1 restart preserved measured grid dimensions. Alpha v2 comparison pending. |
+| TC-08 | Disable in Vector and restart | Alpha v1 recovery passed. Alpha v2 retest pending. |
+| TC-09 | Uninstall and restart | Not tested |
+| TC-10 | Reboot after uninstall | Not tested |
+| TC-11 | Vector scope controls | Not tested |
+| TC-12 | App bottom navigation | Not tested |
+| TC-13 | Hide/reveal insets | Not tested |
+| TC-14 | Keyboard | Not tested |
+| TC-15 | Transparent background on | Not tested |
+| TC-16 | Transparent background off | Not tested |
+| TC-17 | Light and dark readability | Not tested |
+| TC-18 | Rotate | Not tested |
+| TC-19 | Home and Recents gestures | Not tested |
+| TC-20 | Reinstall | Not tested |
+| TC-21 | Density and smallest width | Baseline recorded. Alpha v2 comparison pending. |
+| TC-22 | Alpha v1 functionality | Not tested |
