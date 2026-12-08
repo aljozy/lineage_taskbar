@@ -17,7 +17,7 @@ The signed debug build is written to `app/build/outputs/apk/debug/app-debug.apk`
 ## Install and use
 
 1. Install the debug APK and enable LineageOS Taskbar Enabler in Vector or the compatible Xposed manager. Select Trebuchet (`com.android.launcher3`) as the scope.
-2. Open LineageOS Taskbar Enabler and check for a connected Xposed service. Turn on **Enable Taskbar**.
+2. Open LineageOS Taskbar Enabler and check for a connected Xposed service. If the app was already running when you enabled the module, force stop and reopen the settings app to receive the Vector connection. Turn on **Enable Taskbar**.
 3. Use **Restart Launcher** to open Trebuchet's app info, force stop it, then press Home. Where Android disables Force stop in app info, ADB can restart the verified launcher package.
 
 ```sh
