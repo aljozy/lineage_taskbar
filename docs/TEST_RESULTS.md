@@ -13,8 +13,8 @@ Target device and baseline are documented in [ANALYSIS.md](ANALYSIS.md).
 
 | ID | Check | Result |
 |---|---|---|
-| TC-01 | Install APK | Not tested |
-| TC-02 | Original behavior with switch off | Not tested |
+| TC-01 | Install APK | Passed. ADB reported Success and the module settings activity launched. |
+| TC-02 | Original behavior with switch off | Passed. Vector loaded the module and the launcher profile still reported no app taskbar and zero taskbar height. |
 | TC-03 | Enable native taskbar | Not tested |
 | TC-04 | Access taskbar in an app | Not tested |
 | TC-05 | Launch an app from taskbar | Not tested |
