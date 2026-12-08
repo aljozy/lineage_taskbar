@@ -7,13 +7,16 @@ import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LAUNCHER_PACKA
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LOG_TAG;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TESTED_SDK;
 
+import android.content.Context;
 import android.os.Build;
 import android.util.Log;
 
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import io.github.libxposed.api.XposedModule;
 
@@ -27,6 +30,7 @@ public final class TaskbarModule extends XposedModule {
     private String process;
     private final AtomicBoolean hookFailed = new AtomicBoolean();
     private final AtomicBoolean availabilityApplied = new AtomicBoolean();
+    private final AtomicBoolean pinningLogged = new AtomicBoolean();
 
     @Override
     public void onModuleLoaded(ModuleLoadedParam param) {
@@ -79,6 +83,8 @@ public final class TaskbarModule extends XposedModule {
                 return;
             }
 
+            deoptimizeModeCallers(loader, display, properties);
+
             // Both native taskbar mode selectors read this key. The persistent variant
             // remains accessible in apps with LineageOS's navigation hint hidden.
             HookHandle pinningHook = hook(getPreference)
@@ -88,6 +94,9 @@ public final class TaskbarModule extends XposedModule {
                                 && !hookFailed.get()) {
                             try {
                                 if (chain.getArg(0) == pinning.get(null)) {
+                                    if (pinningLogged.compareAndSet(false, true)) {
+                                        log(Log.INFO, LOG_TAG, "Selected native pinned taskbar mode.");
+                                    }
                                     return true;
                                 }
                             } catch (IllegalAccessException | RuntimeException error) {
@@ -127,6 +136,44 @@ public final class TaskbarModule extends XposedModule {
             }
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
             log(Log.WARN, LOG_TAG, "Taskbar hook unavailable: " + error.getClass().getSimpleName());
+        }
+    }
+
+    private void deoptimizeModeCallers(ClassLoader loader, Class<?> display, Class<?> properties)
+            throws ReflectiveOperationException {
+        String taskbarPackage = LAUNCHER_PACKAGE + ".taskbar.";
+        Class<?> mode = Class.forName(LAUNCHER_PACKAGE + ".util.TaskbarModeUtil", false, loader);
+        Class<?> evaluator = Class.forName(
+                taskbarPackage + "customization.TaskbarFeatureEvaluator", false, loader);
+        Class<?> profile = Class.forName(LAUNCHER_PACKAGE + ".DeviceProfile", false, loader);
+        Class<?> context = Class.forName(taskbarPackage + "TaskbarActivityContext", false, loader);
+        Executable[] callers = {
+                instanceMethod(mode, "isPinned", boolean.class, display),
+                instanceMethod(mode, "isTransient", boolean.class, display),
+                instanceMethod(evaluator, "isPinned", boolean.class),
+                instanceMethod(evaluator, "isTransient", boolean.class),
+                profile.getDeclaredConstructor(
+                        Class.forName(LAUNCHER_PACKAGE + ".InvariantDeviceProfile", false, loader),
+                        display, properties,
+                        Class.forName(LAUNCHER_PACKAGE + ".DeviceProfile$ViewScaleProvider", false, loader),
+                        Consumer.class,
+                        Class.forName(LAUNCHER_PACKAGE + ".InvariantDeviceProfile$DisplayOptionSpec",
+                                false, loader)),
+                context.getDeclaredConstructor(int.class, Context.class, Context.class, profile,
+                        Class.forName(taskbarPackage + "TaskbarNavButtonController", false, loader),
+                        Class.forName("com.android.systemui.unfold.util.ScopedUnfoldTransitionProgressProvider",
+                                false, loader),
+                        boolean.class, int.class,
+                        Class.forName("com.android.quickstep.SystemUiProxy", false, loader),
+                        Class.forName("com.android.systemui.shared.system.ActivityManagerWrapper",
+                                false, loader),
+                        Class.forName("com.android.wm.shell.shared.desktopmode.DesktopState", false, loader))
+        };
+        // Precompiled callers can embed the unhooked preference read in their machine code.
+        for (Executable caller : callers) {
+            if (!deoptimize(caller)) {
+                throw new IllegalStateException("Could not deoptimize " + caller.getName());
+            }
         }
     }
 
