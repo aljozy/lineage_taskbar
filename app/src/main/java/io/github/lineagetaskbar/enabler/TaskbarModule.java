@@ -31,6 +31,7 @@ public final class TaskbarModule extends XposedModule {
     private final AtomicBoolean hookFailed = new AtomicBoolean();
     private final AtomicBoolean availabilityApplied = new AtomicBoolean();
     private final AtomicBoolean pinningLogged = new AtomicBoolean();
+    private final AtomicBoolean windowSizeLogged = new AtomicBoolean();
 
     @Override
     public void onModuleLoaded(ModuleLoadedParam param) {
@@ -72,6 +73,20 @@ public final class TaskbarModule extends XposedModule {
             Field gesture = publicInstanceField(configuration, "isGestureMode", boolean.class);
             Field external = publicInstanceField(configuration, "isExternalDisplay", boolean.class);
             Field multiDisplay = publicInstanceField(configuration, "isMultiDisplay", boolean.class);
+            String taskbarPackage = LAUNCHER_PACKAGE + ".taskbar.";
+            Class<?> taskbarContext = Class.forName(
+                    taskbarPackage + "TaskbarActivityContext", false, loader);
+            Class<?> taskbarProfile = Class.forName(PROFILE_PACKAGE + "TaskbarProfile", false, loader);
+            Class<?> sharedState = Class.forName(taskbarPackage + "TaskbarSharedState", false, loader);
+            Method init = instanceMethod(taskbarContext, "init", void.class,
+                    sharedState, boolean.class, int.class);
+            Method defaultSize = instanceMethod(taskbarContext, "getDefaultTaskbarWindowSize", int.class);
+            Method pinned = instanceMethod(taskbarContext, "isPinnedTaskbar", boolean.class);
+            Method phoneMode = instanceMethod(taskbarContext, "isPhoneMode", boolean.class);
+            Method persistentProfile = instanceMethod(
+                    taskbarContext, "getPersistentTaskbarProfile", taskbarProfile);
+            Method height = instanceMethod(taskbarProfile, "getHeight", int.class);
+            Method cornerRadius = instanceMethod(taskbarContext, "getCornerRadius", int.class);
             present.setAccessible(true);
 
             if ((getFrameworkProperties() & PROP_CAP_REMOTE) == 0) {
@@ -83,7 +98,7 @@ public final class TaskbarModule extends XposedModule {
                 return;
             }
 
-            deoptimizeModeCallers(loader, display, properties);
+            deoptimizeModeCallers(loader, display, properties, taskbarContext, init);
 
             // Both native taskbar mode selectors read this key. The persistent variant
             // remains accessible in apps with LineageOS's navigation hint hidden.
@@ -105,7 +120,38 @@ public final class TaskbarModule extends XposedModule {
                         }
                         return original;
                     });
+            HookHandle windowHook = null;
             try {
+                // LineageOS returns a zero-size window when its navigation hint is hidden.
+                // Use the pinned profile dimensions without touching the hint or handle.
+                windowHook = hook(defaultSize)
+                        .setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                            Object original = chain.proceed();
+                            if (!Integer.valueOf(0).equals(original) || !availabilityApplied.get()
+                                    || hookFailed.get()) {
+                                return original;
+                            }
+                            Object context = chain.getThisObject();
+                            try {
+                                if (Boolean.TRUE.equals(pinned.invoke(context))
+                                        && Boolean.FALSE.equals(phoneMode.invoke(context))) {
+                                    Object profile = persistentProfile.invoke(context);
+                                    if (profile != null) {
+                                        int barHeight = (int) height.invoke(profile);
+                                        if (barHeight > 0) {
+                                            if (windowSizeLogged.compareAndSet(false, true)) {
+                                                log(Log.INFO, LOG_TAG,
+                                                        "Sized native taskbar window with the gesture pill hidden.");
+                                            }
+                                            return barHeight + (int) cornerRadius.invoke(context);
+                                        }
+                                    }
+                                }
+                            } catch (ReflectiveOperationException | RuntimeException error) {
+                                logHookFailure(error);
+                            }
+                            return original;
+                        });
                 hook(create).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object result = chain.proceed();
                     if (hookFailed.get() || !properties.isInstance(result)
@@ -129,8 +175,11 @@ public final class TaskbarModule extends XposedModule {
                     }
                     return result;
                 });
-                log(Log.INFO, LOG_TAG, "Installed launcher taskbar availability and native pinning hooks.");
+                log(Log.INFO, LOG_TAG, "Installed launcher taskbar availability, native pinning and window size hooks.");
             } catch (RuntimeException | LinkageError error) {
+                if (windowHook != null) {
+                    windowHook.unhook();
+                }
                 pinningHook.unhook();
                 throw error;
             }
@@ -139,15 +188,15 @@ public final class TaskbarModule extends XposedModule {
         }
     }
 
-    private void deoptimizeModeCallers(ClassLoader loader, Class<?> display, Class<?> properties)
-            throws ReflectiveOperationException {
+    private void deoptimizeModeCallers(ClassLoader loader, Class<?> display, Class<?> properties,
+            Class<?> context, Method init) throws ReflectiveOperationException {
         String taskbarPackage = LAUNCHER_PACKAGE + ".taskbar.";
         Class<?> mode = Class.forName(LAUNCHER_PACKAGE + ".util.TaskbarModeUtil", false, loader);
         Class<?> evaluator = Class.forName(
                 taskbarPackage + "customization.TaskbarFeatureEvaluator", false, loader);
         Class<?> profile = Class.forName(LAUNCHER_PACKAGE + ".DeviceProfile", false, loader);
-        Class<?> context = Class.forName(taskbarPackage + "TaskbarActivityContext", false, loader);
         Executable[] callers = {
+                init,
                 instanceMethod(mode, "isPinned", boolean.class, display),
                 instanceMethod(mode, "isTransient", boolean.class, display),
                 instanceMethod(evaluator, "isPinned", boolean.class),
