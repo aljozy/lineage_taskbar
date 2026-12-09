@@ -43,12 +43,12 @@ Galaga baseline after the approved Vector disable and Trebuchet restart. Density
 
 | ID | Scenario | Result |
 |---|---|---|
-| TC-01 | Enable taskbar | Passed on 0.1.6. Trebuchet logged a private phone taskbar profile and displayed the native bar. |
+| TC-01 | Enable taskbar | Passed on 0.2.0. Trebuchet logged a private phone taskbar profile and displayed the native bar. |
 | TC-02 | Disable master switch | Not tested |
-| TC-03 | Manually hide | Not tested |
-| TC-04 | Reveal | Passed on 0.1.6 in the module app. A short upward swipe revealed the pinned bar with the gesture pill hidden. |
-| TC-05 | Auto-hide off | Not tested |
-| TC-06 | Auto-hide on | Not tested |
+| TC-03 | Manually hide | Passed on 0.2.0. Divider tap stashed the bar and removed the WindowManager bottom navigation inset. |
+| TC-04 | Reveal | Passed on 0.2.0. The short bottom-edge swipe opened the bar again with the gesture pill hidden. |
+| TC-05 | Auto-hide off | Passed on 0.2.0. The revealed bar remained unstashed for seven seconds, beyond the normal five-second timeout. |
+| TC-06 | Auto-hide on | Passed on 0.2.0. The native timeout hid the bar within the six-second observation. |
 | TC-07 | Compare homescreen spacing | 0.1.6 kept the Home profile stock and matched all measured baseline metrics. Full visual comparison is pending. |
 | TC-08 | Disable in Vector and restart | Alpha v1 recovery passed. Alpha v2 retest pending. |
 | TC-09 | Uninstall and restart | Not tested |
@@ -57,11 +57,11 @@ Galaga baseline after the approved Vector disable and Trebuchet restart. Density
 | TC-12 | App bottom navigation | Not tested |
 | TC-13 | Hide/reveal insets | Failed on 0.1.6 in Flow. Trebuchet reported 0 px stashed while WindowManager retained a 147 px frame. Passed a pinned-mode ADB retest on 0.1.7. WindowManager added a 147 px navigation and tappable frame on reveal and withdrew both after stash. Transient mode and Vector visual/tap checks remain pending. |
 | TC-14 | Keyboard | Not tested |
-| TC-15 | Transparent background on | Not tested |
+| TC-15 | Transparent background on | Switch and launch tested. Visual comparison inconclusive after the foreground changed. |
 | TC-16 | Transparent background off | Not tested |
 | TC-17 | Light and dark readability | Not tested |
 | TC-18 | Rotate | Not tested |
 | TC-19 | Home and Recents gestures | Not tested |
-| TC-20 | Reinstall | Not tested |
+| TC-20 | Reinstall | Same-signature update to 0.2.0 passed with master preference and scope retained. Fresh reinstall remains pending. |
 | TC-21 | Density and smallest width | Passed on 0.1.6. Smallest width 411 dp and density 420 matched the stock baseline. |
 | TC-22 | Alpha v1 functionality | Not tested |
