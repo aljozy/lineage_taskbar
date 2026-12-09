@@ -1,8 +1,9 @@
 # Project rules
 
 - Keep this a lightweight, single-feature module for Trebuchet's native LineageOS taskbar. Preserve the gesture-pill preference and global display configuration. Obtain approval before expanding scope.
-- Keep source references read-only. Preserve upstream attribution and licensing. Keep system APKs, system partitions, and launcher data intact. Obtain approval before installing an APK, restarting a device process, or rebooting. Keep the recovery procedure in the README.
+- Keep source references read-only. Preserve upstream attribution and licensing. Keep system APKs, system partitions, and launcher data intact. Obtain approval before installing or uninstalling an APK, restarting a device process, or rebooting. Keep the recovery procedure in the README.
 - Keep preferences, processing and diagnostics local. Exclude Google services, telemetry, network permissions, and unnecessary dependencies or background work.
+- Keep taskbar changes in memory and scoped to taskbar-owned profiles and windows. Preserve the launcher’s grid, dock and saved data. Verify recovery in a fresh Trebuchet process.
 - Verify compatibility on the physical device before claiming it. Record unperformed or incomplete tests accurately.
 
 ## Session startup and checkpoints

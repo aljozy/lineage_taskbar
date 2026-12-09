@@ -41,19 +41,19 @@ Galaga baseline after the approved Vector disable and Trebuchet restart. Density
 
 | ID | Scenario | Result |
 |---|---|---|
-| TC-01 | Enable taskbar | Pending Alpha v2 build test |
+| TC-01 | Enable taskbar | Passed on 0.1.6. Trebuchet logged a private phone taskbar profile and displayed the native bar. |
 | TC-02 | Disable master switch | Not tested |
 | TC-03 | Manually hide | Not tested |
-| TC-04 | Reveal | Not tested |
+| TC-04 | Reveal | Passed on 0.1.6 in the module app. A short upward swipe revealed the pinned bar with the gesture pill hidden. |
 | TC-05 | Auto-hide off | Not tested |
 | TC-06 | Auto-hide on | Not tested |
-| TC-07 | Compare homescreen spacing | Alpha v1 restart preserved measured grid dimensions. Alpha v2 comparison pending. |
+| TC-07 | Compare homescreen spacing | 0.1.6 kept the Home profile stock and matched all measured baseline metrics. Full visual comparison is pending. |
 | TC-08 | Disable in Vector and restart | Alpha v1 recovery passed. Alpha v2 retest pending. |
 | TC-09 | Uninstall and restart | Not tested |
 | TC-10 | Reboot after uninstall | Not tested |
 | TC-11 | Vector scope controls | Not tested |
 | TC-12 | App bottom navigation | Not tested |
-| TC-13 | Hide/reveal insets | Not tested |
+| TC-13 | Hide/reveal insets | Pinned-mode ADB check on 0.1.6 reported 0 px stashed and 147 px after reveal. Transient-mode and Vector checks are pending. |
 | TC-14 | Keyboard | Not tested |
 | TC-15 | Transparent background on | Not tested |
 | TC-16 | Transparent background off | Not tested |
@@ -61,5 +61,5 @@ Galaga baseline after the approved Vector disable and Trebuchet restart. Density
 | TC-18 | Rotate | Not tested |
 | TC-19 | Home and Recents gestures | Not tested |
 | TC-20 | Reinstall | Not tested |
-| TC-21 | Density and smallest width | Baseline recorded. Alpha v2 comparison pending. |
+| TC-21 | Density and smallest width | Passed on 0.1.6. Smallest width 411 dp and density 420 matched the stock baseline. |
 | TC-22 | Alpha v1 functionality | Not tested |
