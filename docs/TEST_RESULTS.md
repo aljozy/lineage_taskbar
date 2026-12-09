@@ -53,7 +53,7 @@ Galaga baseline after the approved Vector disable and Trebuchet restart. Density
 | TC-10 | Reboot after uninstall | Not tested |
 | TC-11 | Vector scope controls | Not tested |
 | TC-12 | App bottom navigation | Not tested |
-| TC-13 | Hide/reveal insets | Pinned-mode ADB check on 0.1.6 reported 0 px stashed and 147 px after reveal. Transient-mode and Vector checks are pending. |
+| TC-13 | Hide/reveal insets | Failed on 0.1.6 in Flow. Trebuchet reported 0 px stashed while WindowManager retained a 147 px frame. The 0.1.7 retest, transient mode and Vector checks are pending. |
 | TC-14 | Keyboard | Not tested |
 | TC-15 | Transparent background on | Not tested |
 | TC-16 | Transparent background off | Not tested |

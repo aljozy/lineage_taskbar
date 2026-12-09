@@ -10,8 +10,11 @@ import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TESTED_SDK;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.util.Log;
 
+import java.lang.reflect.Array;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -383,7 +386,45 @@ public final class TaskbarModule extends XposedModule {
         Class<?> provider = Class.forName("android.view.InsetsFrameProvider", false, loader);
         Method setProvider = instanceMethod(controller, "setProviderInsets", void.class,
                 provider, int.class, int.class);
+        Class<?> providerArray = Array.newInstance(provider, 0).getClass();
+        Method reuseProviders = instanceMethod(controller, "getProvidedInsets", providerArray,
+                providerArray, int.class);
+        Method refreshInsets = instanceMethod(
+                controller, "onTaskbarOrBubblebarWindowHeightOrInsetsChanged", void.class);
+        Class<?> contextType = activity.getType();
+        Field insetContext = publicInstanceField(controller, "context", contextType);
+        Field creatorField = provider.getField("CREATOR");
+        if (!Modifier.isStatic(creatorField.getModifiers())
+                || !Parcelable.Creator.class.isAssignableFrom(creatorField.getType())
+                || !Parcelable.class.isAssignableFrom(provider)) {
+            throw new NoSuchFieldException("InsetsFrameProvider.CREATOR");
+        }
+        Parcelable.Creator<?> creator = (Parcelable.Creator<?>) creatorField.get(null);
         requireDeoptimization(setProvider);
+        requireDeoptimization(refreshInsets);
+        installed.add(hook(reuseProviders).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    if (!ownsTaskbar(insetContext.get(chain.getThisObject()))) {
+                        return chain.proceed();
+                    }
+                    Object[] original = (Object[]) chain.getArg(0);
+                    Object[] copy = original.clone();
+                    // Cached display providers can also be referenced by the last submitted
+                    // layout. Keep that snapshot intact so native copyFrom detects size changes.
+                    Parcel parcel = Parcel.obtain();
+                    try {
+                        for (int i = 0; i < original.length; i++) {
+                            parcel.setDataSize(0);
+                            parcel.setDataPosition(0);
+                            ((Parcelable) original[i]).writeToParcel(parcel, 0);
+                            parcel.setDataPosition(0);
+                            copy[i] = creator.createFromParcel(parcel);
+                        }
+                    } finally {
+                        parcel.recycle();
+                    }
+                    return chain.proceed(new Object[]{copy, chain.getArg(1)});
+                }));
         installed.add(hook(contentHeight).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     Object original = chain.proceed();
