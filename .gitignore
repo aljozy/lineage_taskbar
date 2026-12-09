@@ -5,3 +5,20 @@ local.properties
 device-dump/
 *.jks
 *.keystore
+
+# Local tooling, credentials, and device captures
+/.codex/
+/.agents/
+/.aws/
+/.local-signing/
+.env
+.env.*
+/device-dumps/
+/references/
+*.log
+*.apk
+*.aab
+*.apks
+*.pem
+*.p12
+*.pfx

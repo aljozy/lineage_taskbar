@@ -75,3 +75,10 @@ Nothing Gallery and Aves were observed with full 1080 × 2392 app windows and no
 The saved 12-second timeout was tested after a Trebuchet restart. The bar was open at seven seconds and stashed at fourteen. This brackets the configured delay with the gesture pill hidden. Aves was then compared in the same activity after restarting Trebuchet with the master setting on and off. Both runs had a 1080 × 2392 app frame and a zero bottom navigation source. The module was re-enabled after the comparison.
 
 0.2.1 APK SHA-256 `2db0b0d466021fcf0c604aeed702e0731c2c1c5aed76090c7ff681544238fb99`.
+
+## Public distribution checks
+
+- Offline Gradle 8.13 with JDK 21, SDK 36 and Build Tools 36.0.0 completed `assembleDebug`, `testDebugUnitTest` and `lintDebug`. The unit-test task found no test sources. Lint reported zero errors and 35 warnings, including 32 private-API findings in reflective launcher integration.
+- Verified the signed 0.2.1 debug APK with APK Signature Scheme v2 and checked ZIP alignment. Its manifest requests zero permissions. Packaged Xposed metadata pins API 101 and scopes the module to `com.android.launcher3`. Its SHA-256 matches the 0.2.1 build above.
+- Confirmed the connected Galaga reports `arm64-v8a` and shows the 0.2.1 settings with Vector API 102. The live screenshot run captured the configuration controls. The taskbar comparison shows prior 0.2.0 verification captures. No new reboot, restart, scope, or app-layout test was performed.
+- Repeated the offline checks through the regenerated Gradle 8.13 wrapper. Its bootstrap JAR matched Gradle's published checksum. The distribution SHA-256 is pinned in the wrapper properties.

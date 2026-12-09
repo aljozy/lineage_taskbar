@@ -20,3 +20,9 @@
 - The native icon count now accounts for visible controls, cutouts and bubbles using the real taskbar touch target size on supported gesture phones. Galaga previously reported five dock items and excluded three.
 - The reported Gallery issue concerns Gallery's own controls. On the selected screen, its taskbar navigation and tappable inset sources were zero. Aves had the same full-screen window and zero bottom navigation inset with the module on and off. The reported visual difference remains unconfirmed.
 - 0.2.1 is installed and enabled on Galaga. With a saved 12-second timeout, the taskbar remained visible at seven seconds and stashed by fourteen. Three dock apps were available. The signed APK is 2,512,338 bytes.
+
+## Public distribution preparation
+
+- Documented the 0.2.1 installation, launcher-only scope, runtime requirements, privacy, upstream credits, and recovery. Identified the Gradle 4.6 bootstrap checked into the original project and refreshed it for the pinned 8.13 distribution.
+- The local checkpoint is `checkpoint/pre-public-docs-8797fa2`. The GitHub repository was reachable but listed no branches during verification. Publication is pending.
+- Captured the 0.2.1 settings on Galaga and cropped out system UI. The light-theme native/transparent comparison uses the verified 0.2.0 captures with app icons masked. See [TEST_RESULTS.md](TEST_RESULTS.md) for pending device cases.

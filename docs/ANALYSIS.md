@@ -6,12 +6,10 @@ Read-only ADB inspection on 8 December 2026 identified one authorized device. Th
 
 | Field | Observed |
 |---|---|
-| Device codename | `Galaga` |
+| Device codename and ABI | `Galaga`, `arm64-v8a` |
 | Android | 17, SDK 37 |
 | LineageOS | `24.0-20261019-UNOFFICIAL-Galaga` |
 | Security patch | `2026-10-01` |
-| Device fingerprint | `Nothing/Galaga/Galaga:16/BP2A.250605.031.A3/2609281137:user/release-keys` |
-| System build fingerprint | `Nothing/lineage_Galaga/Galaga:17/CP2A.260605.016/eng.slot_6:userdebug/release-keys` |
 | Default HOME | `com.android.launcher3/.uioverrides.QuickstepLauncher` |
 | Launcher | `com.android.launcher3`, process `com.android.launcher3`, version 17 (37), Quickstep service `com.android.quickstep.TouchInteractionService` |
 | Launcher APK | `/system_ext/priv-app/Launcher3QuickStep/Launcher3QuickStep.apk`. ADB reported one APK and no splits. |
@@ -20,7 +18,7 @@ Read-only ADB inspection on 8 December 2026 identified one authorized device. Th
 
 ADB reported a launcher-owned `Taskbar` window. The Quickstep service reported `isPhone:true`, `isTaskbarPresent:false`, `isTaskbarPresentInApps:false`, and taskbar height `0.0px`. These observations establish that Trebuchet already owns the native taskbar window on this ROM and the profile disables the app taskbar. No explicit LineageOS `enable_taskbar` override was returned. The installed launcher's `SettingsModule` enables that URI by default. The module leaves the native setting under LineageOS control.
 
-The pulled launcher APK is in the workspace's `device-dump/Launcher3QuickStep.apk` (21,753,576 bytes, SHA-256 `85267f4a196c84923aba540a7d7f4b3575bdd58aa3b69df56317ec41b050e457`). JADX 1.5.7 examined its two DEX files with one worker and resources disabled. JADX reported errors in the full run, so the selected factory, configuration fields and sizing calls were checked against SDK `dexdump` output as well. No SystemUI APK was needed for this mapping. [JADX release](https://github.com/skylot/jadx/releases/tag/v1.5.7)
+The pulled launcher APK is in an ignored local device dump named `Launcher3QuickStep.apk` (21,753,576 bytes, SHA-256 `85267f4a196c84923aba540a7d7f4b3575bdd58aa3b69df56317ec41b050e457`). JADX 1.5.7 examined its two DEX files with one worker and resources disabled. JADX reported errors in the full run, so the selected factory, configuration fields and sizing calls were checked against SDK `dexdump` output as well. No SystemUI APK was needed for this mapping. [JADX release](https://github.com/skylot/jadx/releases/tag/v1.5.7)
 
 ## References and toolchain
 
@@ -39,7 +37,7 @@ CachyOS on an AMD Ryzen 5 5500U reported 5.6 GiB usable RAM, 2.2 GiB available a
 
 Pixel Taskbar Enabler is GPLv3 and uses Java hooks, a Views UI, and a Gradle Kotlin DSL project with app and annotation-processing modules. Its wrapper pins Gradle 9.3.1 and AGP 9.1.0 with SDK 37. Its modern entry point is `XPLauncher` with API 101 metadata, libxposed API 101.0.1, service 101.0.0, and static Pixel Launcher and SystemUI scope. It also declares legacy Xposed metadata and compile-only API 82. Upstream waits on provider-backed preferences, uses `taskBarMode=1` to enable, and can restart both Pixel Launcher and SystemUI through a root shell. [Pixel Taskbar Enabler](https://github.com/beymans-code/pixel-taskbar-enabler)
 
-The standalone project adapts its Java module entry, native taskbar approach, Views settings, and modern API 101 metadata. The module uses framework-provided local remote preferences for the boolean switch and Xposed logs for hook diagnostics. Upstream tablet and large-screen changes affect more than taskbar availability. Its root restart, recents, styling, bubbles and network/update features are outside scope. Local libxposed source documents API 102 as well, but the module consumes only the upstream's published 101 API and service. [Vector release notes](https://github.com/JingMatrix/Vector/releases)
+The standalone project adapts its Java module entry, native taskbar approach, Views settings, and modern API 101 metadata. The module uses framework-provided local remote preferences for the boolean switch and Xposed logs for hook diagnostics. Upstream tablet and large-screen changes affect more than taskbar availability. Its root restart, recents, styling, bubbles and network/update features are outside scope. The local [JingMatrix libxposed-api checkout](https://github.com/JingMatrix/libxposed-api) documents API 102. The module consumes the published [libxposed API](https://github.com/libxposed/api) and [Service](https://github.com/libxposed/service) artifacts for API 101. [Vector release notes](https://github.com/JingMatrix/Vector/releases)
 
 | Upstream class/method | Trebuchet equivalent | Verification evidence | Required modification |
 |---|---|---|---|
