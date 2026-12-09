@@ -7,6 +7,8 @@ final class TaskbarPreferences {
     static final String LAUNCHER_ACTIVITY = LAUNCHER_PACKAGE + ".uioverrides.QuickstepLauncher";
     static final String GROUP = "taskbar";
     static final String ENABLED = "enabled";
+    static final String AUTO_HIDE = "auto_hide";
+    static final String TRANSPARENT = "transparent";
     static final String LOG_TAG = "LineageTaskbar";
 
     private TaskbarPreferences() {}

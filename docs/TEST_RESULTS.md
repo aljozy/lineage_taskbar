@@ -37,6 +37,8 @@ On 0.1.0, Trebuchet logged `Launcher signature verified. Enable Taskbar is off.`
 
 ## Alpha v2 regression matrix
 
+Signed 0.2.0 debug APK built successfully with the Gradle Wrapper. ZIP alignment, launcher-only API 101 Xposed metadata, and zero manifest permissions verified. SHA-256 `121c5153659baff6737eef70bd943a7ef9a6d804f8aa1aeb29eb5a5f715e4756`.
+
 Galaga baseline after the approved Vector disable and Trebuchet restart. Density 420, size 1080 × 2392, gesture navigation, hidden pill, 159 × 221 px workspace cells, 147 px workspace icons and 242 px hotseat bar. The old launcher process retained the Alpha v1 taskbar until restart. The new process reported the ROM phone state with no app taskbar.
 
 | ID | Scenario | Result |
@@ -53,7 +55,7 @@ Galaga baseline after the approved Vector disable and Trebuchet restart. Density
 | TC-10 | Reboot after uninstall | Not tested |
 | TC-11 | Vector scope controls | Not tested |
 | TC-12 | App bottom navigation | Not tested |
-| TC-13 | Hide/reveal insets | Failed on 0.1.6 in Flow. Trebuchet reported 0 px stashed while WindowManager retained a 147 px frame. The 0.1.7 retest, transient mode and Vector checks are pending. |
+| TC-13 | Hide/reveal insets | Failed on 0.1.6 in Flow. Trebuchet reported 0 px stashed while WindowManager retained a 147 px frame. Passed a pinned-mode ADB retest on 0.1.7. WindowManager added a 147 px navigation and tappable frame on reveal and withdrew both after stash. Transient mode and Vector visual/tap checks remain pending. |
 | TC-14 | Keyboard | Not tested |
 | TC-15 | Transparent background on | Not tested |
 | TC-16 | Transparent background off | Not tested |

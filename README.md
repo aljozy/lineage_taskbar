@@ -25,7 +25,9 @@ adb shell am force-stop com.android.launcher3
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n com.android.launcher3/.uioverrides.QuickstepLauncher
 ```
 
-In supported apps, Trebuchet uses its native taskbar. The module defaults to pinned mode until you choose a mode through Trebuchet’s **Always show taskbar** toggle. The gesture pill can stay hidden. **View Local Logs** shows settings activity. Open the Xposed framework log and look for `LineageTaskbar` to see hook status.
+In supported apps, Trebuchet uses its native taskbar. The module defaults to pinned mode until you choose a mode through Trebuchet’s **Always show taskbar** toggle. The gesture pill can stay hidden.
+
+In apps, tap the taskbar divider to hide it, or swipe a short distance up from the bottom edge to reveal it. The divider's long press still opens Trebuchet's native mode menu. **Automatically hide taskbar** controls the native timeout. Turning it off keeps the bar visible until you hide it or Android needs to stash it. **Transparent taskbar** clears the native background while preserving its layout and insets. Restart Trebuchet after changing the module settings. **View Local Logs** shows settings activity. Open the Xposed framework log and look for `LineageTaskbar` to see hook status.
 
 ## Recovery
 

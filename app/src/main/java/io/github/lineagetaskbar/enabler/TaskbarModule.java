@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.lineagetaskbar.enabler;
 
+import static io.github.lineagetaskbar.enabler.TaskbarPreferences.AUTO_HIDE;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.ENABLED;
+import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TRANSPARENT;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.GROUP;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LAUNCHER_PACKAGE;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LOG_TAG;
@@ -9,10 +11,13 @@ import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TESTED_SDK;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.Log;
+import android.view.View;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Executable;
@@ -143,7 +148,8 @@ public final class TaskbarModule extends XposedModule {
                 log(Log.WARN, LOG_TAG, "Framework remote preferences are unavailable.");
                 return;
             }
-            if (!getRemotePreferences(GROUP).getBoolean(ENABLED, false)) {
+            SharedPreferences modulePreferences = getRemotePreferences(GROUP);
+            if (!modulePreferences.getBoolean(ENABLED, false)) {
                 log(Log.INFO, LOG_TAG, "Launcher signature verified. Enable Taskbar is off.");
                 return;
             }
@@ -324,6 +330,11 @@ public final class TaskbarModule extends XposedModule {
                 }));
             stopSharedProfileUpdates(loader, taskbarPackage, profile, taskbarContext, installed);
             installInsets(loader, taskbarPackage, stash, activity, transientMode, installed);
+            installVisibility(loader, taskbarPackage, taskbarContext, stash, activity,
+                    transientMode, modulePreferences.getBoolean(AUTO_HIDE, true), installed);
+            if (modulePreferences.getBoolean(TRANSPARENT, false)) {
+                installTransparency(loader, taskbarPackage, taskbarContext, installed);
+            }
             log(Log.INFO, LOG_TAG, "Installed isolated launcher taskbar hooks.");
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
             for (int i = installed.size() - 1; i >= 0; i--) {
@@ -440,6 +451,98 @@ public final class TaskbarModule extends XposedModule {
                         return Math.max((int) original, (int) touchableHeight.invoke(controllerObject));
                     }
                     return original;
+                }));
+    }
+
+    private void installVisibility(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
+            Class<?> stash, Field stashActivity, Method transientMode, boolean autoHide,
+            List<HookHandle> installed) throws ReflectiveOperationException {
+        Class<?> callbacks = Class.forName(taskbarPackage + "TaskbarViewCallbacks", false, loader);
+        Class<?> divider = Class.forName(
+                taskbarPackage + "customization.TaskbarDividerContainer", false, loader);
+        Class<?> view = Class.forName(taskbarPackage + "TaskbarView", false, loader);
+        Class<?> controllers = Class.forName(taskbarPackage + "TaskbarControllers", false, loader);
+        Field callbackActivity = publicInstanceField(callbacks, "mActivity", taskbar);
+        Field stashController = publicInstanceField(controllers, "taskbarStashController", stash);
+        Method getControllers = instanceMethod(taskbar, "getControllers", controllers);
+        Method inApp = instanceMethod(stash, "isInApp", boolean.class);
+        Method hideTransient = instanceMethod(
+                stash, "updateAndAnimateTransientTaskbar", void.class, boolean.class);
+        Method hidePinned = instanceMethod(
+                stash, "updateAndAnimatePinnedTaskbar", void.class, boolean.class);
+        Method setCallbacks = instanceMethod(divider, "setUpCallbacks", void.class, callbacks);
+        Method updateHandlers = view.getDeclaredMethod("updatePinningPopupEventHandlers");
+        requireDeoptimization(updateHandlers);
+        installed.add(hook(setCallbacks).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object original = chain.proceed();
+                    Object events = chain.getArg(0);
+                    View dividerView = (View) chain.getThisObject();
+                    if (events == null) {
+                        dividerView.setOnClickListener(null);
+                    } else {
+                        Object context = callbackActivity.get(events);
+                        if (ownsTaskbar(context)) {
+                            dividerView.setOnClickListener(clicked -> {
+                                try {
+                                    Object stashing = stashController.get(getControllers.invoke(context));
+                                    if (ownsTaskbar(context) && Boolean.TRUE.equals(inApp.invoke(stashing))) {
+                                        Method hide = Boolean.TRUE.equals(transientMode.invoke(context))
+                                                ? hideTransient : hidePinned;
+                                        hide.invoke(stashing, true);
+                                    }
+                                } catch (ReflectiveOperationException | RuntimeException error) {
+                                    log(Log.WARN, LOG_TAG, "Native taskbar hide failed: "
+                                            + error.getClass().getSimpleName());
+                                }
+                            });
+                        }
+                    }
+                    return original;
+                }));
+
+        if (!autoHide) {
+            Class<?> alarm = Class.forName(LAUNCHER_PACKAGE + ".Alarm", false, loader);
+            Class<?> listener = Class.forName(
+                    taskbarPackage + "TaskbarStashController$$ExternalSyntheticLambda0", false, loader);
+            Method timeout = instanceMethod(stash, "onTaskbarTimeout", void.class, alarm);
+            requireDeoptimization(instanceMethod(listener, "onAlarm", void.class, alarm));
+            // Native lock, IME and other visibility rules still bypass this timeout.
+            installed.add(hook(timeout).setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> ownsTaskbar(stashActivity.get(chain.getThisObject()))
+                            ? null : chain.proceed()));
+        }
+    }
+
+    private void installTransparency(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
+            List<HookHandle> installed) throws ReflectiveOperationException {
+        Class<?> renderer = Class.forName(taskbarPackage + "TaskbarBackgroundRenderer", false, loader);
+        Class<?> layer = Class.forName(taskbarPackage + "TaskbarDragLayer", false, loader);
+        Field rendererContext = publicInstanceField(renderer, "context", taskbar);
+        Field fill = publicInstanceField(renderer, "paint", Paint.class);
+        Field stroke = publicInstanceField(renderer, "strokePaint", Paint.class);
+        Method draw = instanceMethod(renderer, "draw", void.class, Canvas.class);
+        Method dispatch = layer.getDeclaredMethod("dispatchDraw", Canvas.class);
+        requireDeoptimization(dispatch);
+        installed.add(hook(draw).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object background = chain.getThisObject();
+                    if (!ownsTaskbar(rendererContext.get(background))) {
+                        return chain.proceed();
+                    }
+                    Paint fillPaint = (Paint) fill.get(background);
+                    Paint strokePaint = (Paint) stroke.get(background);
+                    int fillAlpha = fillPaint.getAlpha();
+                    int strokeAlpha = strokePaint.getAlpha();
+                    fillPaint.setAlpha(0);
+                    strokePaint.setAlpha(0);
+                    try {
+                        // Let the renderer update geometry even when its pixels are transparent.
+                        return chain.proceed();
+                    } finally {
+                        fillPaint.setAlpha(fillAlpha);
+                        strokePaint.setAlpha(strokeAlpha);
+                    }
                 }));
     }
 

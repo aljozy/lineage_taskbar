@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.lineagetaskbar.enabler;
 
+import static io.github.lineagetaskbar.enabler.TaskbarPreferences.AUTO_HIDE;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.ENABLED;
+import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TRANSPARENT;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.GROUP;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LAUNCHER_ACTIVITY;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LAUNCHER_PACKAGE;
@@ -36,6 +38,8 @@ public final class MainActivity extends Activity {
     private TextView framework;
     private TextView feedback;
     private Switch enableTaskbar;
+    private Switch autoHide;
+    private Switch transparent;
     private Button restartLauncher;
     private boolean updatingSwitch;
 
@@ -65,15 +69,10 @@ public final class MainActivity extends Activity {
         compatibility = addText(content, 16);
         framework = addText(content, 16);
 
-        enableTaskbar = new Switch(this);
-        enableTaskbar.setText(R.string.enable_taskbar);
-        enableTaskbar.setMinHeight(dp(56));
-        enableTaskbar.setOnCheckedChangeListener((button, checked) -> {
-            if (!updatingSwitch) {
-                savePreference(checked);
-            }
-        });
-        content.addView(enableTaskbar);
+        enableTaskbar = addSwitch(content, R.string.enable_taskbar, ENABLED);
+        autoHide = addSwitch(content, R.string.auto_hide_taskbar, AUTO_HIDE);
+        transparent = addSwitch(content, R.string.transparent_taskbar, TRANSPARENT);
+        addText(content, 14).setText(R.string.hide_reveal_taskbar);
 
         restartLauncher = new Button(this);
         restartLauncher.setText(R.string.restart_launcher);
@@ -117,6 +116,8 @@ public final class MainActivity extends Activity {
 
         preferences = null;
         boolean checked = false;
+        boolean auto = true;
+        boolean clearBackground = false;
         XposedService service = settings.service;
         try {
             if (service == null) {
@@ -130,6 +131,8 @@ public final class MainActivity extends Activity {
                         service.getFrameworkName(), service.getApiVersion()));
                 SharedPreferences remote = service.getRemotePreferences(GROUP);
                 checked = remote.getBoolean(ENABLED, false);
+                auto = remote.getBoolean(AUTO_HIDE, true);
+                clearBackground = remote.getBoolean(TRANSPARENT, false);
                 preferences = remote;
             }
         } catch (RuntimeException error) {
@@ -139,13 +142,38 @@ public final class MainActivity extends Activity {
         updatingSwitch = true;
         enableTaskbar.setChecked(checked);
         enableTaskbar.setEnabled(supported && preferences != null);
+        autoHide.setChecked(auto);
+        transparent.setChecked(clearBackground);
+        updateDependentSettings();
         updatingSwitch = false;
     }
 
-    private void savePreference(boolean enabled) {
+    private Switch addSwitch(LinearLayout parent, int label, String key) {
+        Switch toggle = new Switch(this);
+        toggle.setText(label);
+        toggle.setMinHeight(dp(56));
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            if (!updatingSwitch) {
+                savePreference(key, checked);
+            }
+        });
+        parent.addView(toggle);
+        return toggle;
+    }
+
+    private void updateDependentSettings() {
+        boolean available = enableTaskbar.isEnabled() && enableTaskbar.isChecked();
+        autoHide.setEnabled(available);
+        transparent.setEnabled(available);
+    }
+
+    private void savePreference(String key, boolean enabled) {
         try {
-            if (preferences != null && preferences.edit().putBoolean(ENABLED, enabled).commit()) {
-                settings.record(enabled ? R.string.log_enabled : R.string.log_disabled);
+            if (preferences != null && preferences.edit().putBoolean(key, enabled).commit()) {
+                if (ENABLED.equals(key)) {
+                    settings.record(enabled ? R.string.log_enabled : R.string.log_disabled);
+                }
+                updateDependentSettings();
                 feedback.setText(R.string.preference_saved);
                 return;
             }
