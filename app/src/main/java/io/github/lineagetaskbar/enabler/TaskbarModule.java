@@ -17,7 +17,10 @@ import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.Log;
+import android.view.Display;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.accessibility.AccessibilityManager;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Executable;
@@ -330,8 +333,10 @@ public final class TaskbarModule extends XposedModule {
                 }));
             stopSharedProfileUpdates(loader, taskbarPackage, profile, taskbarContext, installed);
             installInsets(loader, taskbarPackage, stash, activity, transientMode, installed);
+            installIconCapacity(loader, taskbarPackage, taskbarContext, profile, properties, installed);
             installVisibility(loader, taskbarPackage, taskbarContext, stash, activity,
-                    transientMode, modulePreferences.getBoolean(AUTO_HIDE, true), installed);
+                    transientMode, modulePreferences.getBoolean(AUTO_HIDE, true),
+                    TaskbarPreferences.timeoutSeconds(modulePreferences), installed);
             if (modulePreferences.getBoolean(TRANSPARENT, false)) {
                 installTransparency(loader, taskbarPackage, taskbarContext, installed);
             }
@@ -454,8 +459,58 @@ public final class TaskbarModule extends XposedModule {
                 }));
     }
 
+    private void installIconCapacity(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
+            Class<?> profile, Class<?> properties, List<HookHandle> installed)
+            throws ReflectiveOperationException {
+        Class<?> view = Class.forName(taskbarPackage + "TaskbarView", false, loader);
+        Class<?> callbacks = Class.forName(taskbarPackage + "TaskbarViewCallbacks", false, loader);
+        Field contextField = publicInstanceField(view, "mActivityContext", taskbar);
+        Field callbacksField = publicInstanceField(view, "mControllerCallbacks", callbacks);
+        Field touchSize = publicInstanceField(view, "mIconTouchSize", int.class);
+        Field margin = publicInstanceField(view, "mItemMarginLeftRight", int.class);
+        Field startAligned = publicInstanceField(view, "mShouldTryStartAlign", boolean.class);
+        Method getProfile = instanceMethod(taskbar, "getDeviceProfile", profile);
+        Method deviceProperties = instanceMethod(profile, "getDeviceProperties", properties);
+        Method width = instanceMethod(properties, "getWidthPx", int.class);
+        Method bubbles = instanceMethod(callbacks, "getBubbleBarMaxCollapsedWidthIfVisible", float.class);
+        Method maxIcons = instanceMethod(view, "calculateMaxNumIcons", int.class);
+        requireDeoptimization(instanceMethod(view, "init", void.class, callbacks));
+        requireDeoptimization(instanceMethod(view, "updateMaxNumIcons", boolean.class));
+        installed.add(hook(maxIcons).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object original = chain.proceed();
+                    View bar = (View) chain.getThisObject();
+                    Object context = contextField.get(bar);
+                    if (!ownsTaskbar(context) || startAligned.getBoolean(bar)) {
+                        return original;
+                    }
+                    Display display = ((Context) context).getDisplay();
+                    if (display == null) {
+                        return original;
+                    }
+                    DisplayCutout cutout = display.getCutout();
+                    if (cutout != null && !cutout.getBoundingRectBottom().isEmpty()) {
+                        return original;
+                    }
+                    int edge = Math.round(8 * bar.getResources().getDisplayMetrics().density);
+                    if (cutout != null) {
+                        edge += Math.max(cutout.getSafeInsetLeft(), cutout.getSafeInsetRight());
+                    }
+                    edge += Math.max(0, (int) Math.ceil((float) bubbles.invoke(callbacksField.get(bar))));
+                    Object dimensions = deviceProperties.invoke(getProfile.invoke(context));
+                    int availableWidth = (int) width.invoke(dimensions) - 2 * edge;
+                    int touch = touchSize.getInt(bar);
+                    int cell = touch + 2 * Math.max(0, margin.getInt(bar));
+                    if (cell <= 0) {
+                        return original;
+                    }
+                    // Account for All Apps and the divider as complete native cells.
+                    return Math.max((int) original, availableWidth / cell);
+                }));
+    }
+
     private void installVisibility(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
-            Class<?> stash, Field stashActivity, Method transientMode, boolean autoHide,
+            Class<?> stash, Field stashActivity, Method transientMode, boolean autoHide, int timeoutSeconds,
             List<HookHandle> installed) throws ReflectiveOperationException {
         Class<?> callbacks = Class.forName(taskbarPackage + "TaskbarViewCallbacks", false, loader);
         Class<?> divider = Class.forName(
@@ -500,6 +555,23 @@ public final class TaskbarModule extends XposedModule {
                     }
                     return original;
                 }));
+
+        if (autoHide && timeoutSeconds != TaskbarPreferences.DEFAULT_TIMEOUT_SECONDS) {
+            Method timeout = instanceMethod(stash, "getTaskbarAutoHideTimeout", long.class);
+            requireDeoptimization(instanceMethod(stash, "tryStartTaskbarTimeout", void.class));
+            installed.add(hook(timeout).setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        Object context = stashActivity.get(chain.getThisObject());
+                        if (!ownsTaskbar(context)) {
+                            return chain.proceed();
+                        }
+                        AccessibilityManager manager =
+                                ((Context) context).getSystemService(AccessibilityManager.class);
+                        int millis = timeoutSeconds * 1000;
+                        return (long) (manager == null ? millis : manager.getRecommendedTimeoutMillis(
+                                millis, AccessibilityManager.FLAG_CONTENT_CONTROLS));
+                    }));
+        }
 
         if (!autoHide) {
             Class<?> alarm = Class.forName(LAUNCHER_PACKAGE + ".Alarm", false, loader);

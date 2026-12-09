@@ -2,6 +2,10 @@
     <string name="app_name">LineageOS Taskbar Enabler</string>
     <string name="app_version">Version %1$s</string>
     <string name="enable_taskbar">Enable Taskbar</string>
+    <string name="taskbar_timeout_value">Auto-hide timeout (%1$d s)</string>
+    <string name="taskbar_timeout_title">Auto-hide timeout</string>
+    <string name="taskbar_timeout_seconds">Seconds</string>
+    <string name="taskbar_timeout_invalid">Enter a number from 1 to 300 seconds.</string>
     <string name="auto_hide_taskbar">Automatically hide taskbar</string>
     <string name="transparent_taskbar">Transparent taskbar</string>
     <string name="hide_reveal_taskbar">In apps, tap the taskbar divider to hide it. Swipe up slightly from the bottom edge to reveal it.</string>

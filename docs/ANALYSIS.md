@@ -77,3 +77,12 @@ The user reproduced the gap in Flow with the taskbar hidden. The same snapshot h
 The installed `TaskbarInsetsController.getProvidedInsets(InsetsFrameProvider[], int)` returns and mutates the cached provider instances. `TaskbarActivityContext.notifyUpdateLayoutParams()` only submits when its last layout's `copyFrom` detects a change. With mutable providers shared by the cached and current layouts, a provider can change in both objects before comparison. The 0.1.7 candidate copies those provider objects before the taskbar changes them so the native comparison can see the old and new sizes. It retains the native provider identifiers and leaves application layouts and IME policy alone.
 
 Alpha v2 uses the divider's verified `setUpCallbacks(TaskbarViewCallbacks)` path to attach a short tap to the pinned or transient native stash method. The native long press and bottom-edge input consumer remain in place. The auto-hide switch controls `TaskbarStashController.onTaskbarTimeout(Alarm)` only for module-owned taskbars. Transparency scopes zero alpha to the native background paints during `TaskbarBackgroundRenderer.draw(Canvas)`; it restores both paint values at the end of the draw.
+
+
+### Timeout and icon capacity
+
+The installed `TaskbarStashController.getTaskbarAutoHideTimeout(): long` requests Android's accessible recommendation for a 5,000 ms delay. 0.2.1 hooks that delay only for taskbar-owned contexts when the user chooses a non-default value. The native timeout scheduler and stashing logic remain in place.
+
+`TaskbarView.calculateMaxNumIcons(): int` reserves inline navigation-button spacing at both edges before counting native icon cells. Galaga uses gesture navigation and reported five hotseat items with three excluded. The 0.2.1 calculation permits more of those items when they physically fit, reserves two complete cells for native controls, and retains cutout, bubble and edge clearance. It preserves native cell dimensions and falls back to Trebuchet's count for a bottom cutout or start-aligned layout.
+
+Nothing Gallery was foregrounded on the affected screen with a zero bottom navigation, mandatory gesture and tappable inset. That snapshot showed no stale taskbar reservation. It cannot determine how Gallery sizes its own toolbar, so no application-specific layout change was added.

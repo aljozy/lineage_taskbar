@@ -19,10 +19,12 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -39,6 +41,7 @@ public final class MainActivity extends Activity {
     private TextView feedback;
     private Switch enableTaskbar;
     private Switch autoHide;
+    private Button timeout;
     private Switch transparent;
     private Button restartLauncher;
     private boolean updatingSwitch;
@@ -71,6 +74,10 @@ public final class MainActivity extends Activity {
 
         enableTaskbar = addSwitch(content, R.string.enable_taskbar, ENABLED);
         autoHide = addSwitch(content, R.string.auto_hide_taskbar, AUTO_HIDE);
+        timeout = new Button(this);
+        timeout.setMinHeight(dp(48));
+        timeout.setOnClickListener(view -> showTimeoutDialog());
+        content.addView(timeout);
         transparent = addSwitch(content, R.string.transparent_taskbar, TRANSPARENT);
         addText(content, 14).setText(R.string.hide_reveal_taskbar);
 
@@ -118,6 +125,7 @@ public final class MainActivity extends Activity {
         boolean checked = false;
         boolean auto = true;
         boolean clearBackground = false;
+        int seconds = TaskbarPreferences.DEFAULT_TIMEOUT_SECONDS;
         XposedService service = settings.service;
         try {
             if (service == null) {
@@ -133,6 +141,7 @@ public final class MainActivity extends Activity {
                 checked = remote.getBoolean(ENABLED, false);
                 auto = remote.getBoolean(AUTO_HIDE, true);
                 clearBackground = remote.getBoolean(TRANSPARENT, false);
+                seconds = TaskbarPreferences.timeoutSeconds(remote);
                 preferences = remote;
             }
         } catch (RuntimeException error) {
@@ -144,6 +153,7 @@ public final class MainActivity extends Activity {
         enableTaskbar.setEnabled(supported && preferences != null);
         autoHide.setChecked(auto);
         transparent.setChecked(clearBackground);
+        timeout.setText(getString(R.string.taskbar_timeout_value, seconds));
         updateDependentSettings();
         updatingSwitch = false;
     }
@@ -165,6 +175,7 @@ public final class MainActivity extends Activity {
         boolean available = enableTaskbar.isEnabled() && enableTaskbar.isChecked();
         autoHide.setEnabled(available);
         transparent.setEnabled(available);
+        timeout.setEnabled(available && autoHide.isChecked());
     }
 
     private void savePreference(String key, boolean enabled) {
@@ -183,6 +194,52 @@ public final class MainActivity extends Activity {
         settings.record(R.string.preference_failed);
         refresh();
         feedback.setText(R.string.preference_failed);
+    }
+
+    private void showTimeoutDialog() {
+        SharedPreferences stored = preferences;
+        if (stored == null) {
+            return;
+        }
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setSingleLine(true);
+        input.setHint(R.string.taskbar_timeout_seconds);
+        input.setText(Integer.toString(TaskbarPreferences.timeoutSeconds(stored)));
+        input.setSelectAllOnFocus(true);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.taskbar_timeout_title)
+                .setView(input)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.setOnShowListener(shown -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    int seconds;
+                    try {
+                        seconds = Integer.parseInt(input.getText().toString().trim());
+                    } catch (NumberFormatException error) {
+                        input.setError(getString(R.string.taskbar_timeout_invalid));
+                        return;
+                    }
+                    if (seconds < 1 || seconds > TaskbarPreferences.MAX_TIMEOUT_SECONDS) {
+                        input.setError(getString(R.string.taskbar_timeout_invalid));
+                        return;
+                    }
+                    try {
+                        if (stored == preferences && stored.edit()
+                                .putInt(TaskbarPreferences.TIMEOUT_SECONDS, seconds).commit()) {
+                            timeout.setText(getString(R.string.taskbar_timeout_value, seconds));
+                            feedback.setText(R.string.preference_saved);
+                            dialog.dismiss();
+                            return;
+                        }
+                    } catch (RuntimeException error) {
+                        // The framework connection can close while this dialog is open.
+                    }
+                    input.setError(getString(R.string.preference_failed));
+                }));
+        dialog.show();
     }
 
     private void showRestartInstructions() {
