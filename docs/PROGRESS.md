@@ -26,3 +26,9 @@
 - Documented the 0.2.1 installation, launcher-only scope, runtime requirements, privacy, upstream credits, and recovery. Identified the Gradle 4.6 bootstrap checked into the original project and refreshed it for the pinned 8.13 distribution.
 - The local checkpoint is `checkpoint/pre-public-docs-8797fa2`. The GitHub repository was reachable but listed no branches during verification. Publication is pending.
 - Captured the 0.2.1 settings on Galaga and cropped out system UI. The light-theme native/transparent comparison uses the verified 0.2.0 captures with app icons masked. See [TEST_RESULTS.md](TEST_RESULTS.md) for pending device cases.
+
+## Alpha v3 stability checkpoint
+
+- Alpha v2 is checkpointed at `5763b4e` with an identical tree to `2d7e64e`. Alpha v1 remains at `8ff8702`. Development is on `alpha_v3`.
+- Galaga's installed launcher APK matches the existing device dump. REA and JADX are unavailable in this session. The installed SDK's DEX tools supplied the targeted disassembly.
+- The first stability candidate loaded on Galaga after the approved module update and Trebuchet restart. Portrait testing confirmed reveal and hide with the gesture pill hidden. Continue with the final candidate, rotation, icon fit, split-screen, native multitasking, and recovery.

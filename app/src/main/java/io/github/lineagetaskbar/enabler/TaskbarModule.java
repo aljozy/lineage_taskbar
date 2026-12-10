@@ -9,6 +9,7 @@ import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LAUNCHER_PACKA
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LOG_TAG;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TESTED_SDK;
 
+import android.animation.Animator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -16,6 +17,7 @@ import android.graphics.Paint;
 import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.view.DisplayCutout;
@@ -335,8 +337,7 @@ public final class TaskbarModule extends XposedModule {
             installInsets(loader, taskbarPackage, stash, activity, transientMode, installed);
             installIconCapacity(loader, taskbarPackage, taskbarContext, profile, properties, installed);
             installVisibility(loader, taskbarPackage, taskbarContext, stash, activity,
-                    transientMode, modulePreferences.getBoolean(AUTO_HIDE, true),
-                    TaskbarPreferences.timeoutSeconds(modulePreferences), installed);
+                    transientMode, modulePreferences, installed);
             if (modulePreferences.getBoolean(TRANSPARENT, false)) {
                 installTransparency(loader, taskbarPackage, taskbarContext, installed);
             }
@@ -510,7 +511,7 @@ public final class TaskbarModule extends XposedModule {
     }
 
     private void installVisibility(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
-            Class<?> stash, Field stashActivity, Method transientMode, boolean autoHide, int timeoutSeconds,
+            Class<?> stash, Field stashActivity, Method transientMode, SharedPreferences preferences,
             List<HookHandle> installed) throws ReflectiveOperationException {
         Class<?> callbacks = Class.forName(taskbarPackage + "TaskbarViewCallbacks", false, loader);
         Class<?> divider = Class.forName(
@@ -525,6 +526,7 @@ public final class TaskbarModule extends XposedModule {
                 stash, "updateAndAnimateTransientTaskbar", void.class, boolean.class);
         Method hidePinned = instanceMethod(
                 stash, "updateAndAnimatePinnedTaskbar", void.class, boolean.class);
+        Method cancelTimeout = instanceMethod(stash, "cancelTimeoutIfExists", void.class);
         Method setCallbacks = instanceMethod(divider, "setUpCallbacks", void.class, callbacks);
         Method updateHandlers = view.getDeclaredMethod("updatePinningPopupEventHandlers");
         requireDeoptimization(updateHandlers);
@@ -544,6 +546,7 @@ public final class TaskbarModule extends XposedModule {
                                     if (ownsTaskbar(context) && Boolean.TRUE.equals(inApp.invoke(stashing))) {
                                         Method hide = Boolean.TRUE.equals(transientMode.invoke(context))
                                                 ? hideTransient : hidePinned;
+                                        cancelTimeout.invoke(stashing);
                                         hide.invoke(stashing, true);
                                     }
                                 } catch (ReflectiveOperationException | RuntimeException error) {
@@ -556,34 +559,122 @@ public final class TaskbarModule extends XposedModule {
                     return original;
                 }));
 
-        if (autoHide && timeoutSeconds != TaskbarPreferences.DEFAULT_TIMEOUT_SECONDS) {
-            Method timeout = instanceMethod(stash, "getTaskbarAutoHideTimeout", long.class);
-            requireDeoptimization(instanceMethod(stash, "tryStartTaskbarTimeout", void.class));
-            installed.add(hook(timeout).setExceptionMode(ExceptionMode.PROTECTIVE)
-                    .intercept(chain -> {
-                        Object context = stashActivity.get(chain.getThisObject());
-                        if (!ownsTaskbar(context)) {
-                            return chain.proceed();
-                        }
-                        AccessibilityManager manager =
-                                ((Context) context).getSystemService(AccessibilityManager.class);
-                        int millis = timeoutSeconds * 1000;
-                        return (long) (manager == null ? millis : manager.getRecommendedTimeoutMillis(
-                                millis, AccessibilityManager.FLAG_CONTENT_CONTROLS));
-                    }));
-        }
+        Class<?> alarm = Class.forName(LAUNCHER_PACKAGE + ".Alarm", false, loader);
+        Class<?> listener = Class.forName(taskbarPackage + "TaskbarStashController$1", false, loader);
+        Class<?> alarmListener = Class.forName(
+                taskbarPackage + "TaskbarStashController$$ExternalSyntheticLambda0", false, loader);
+        Class<?> insets = Class.forName(taskbarPackage + "TaskbarInsetsController", false, loader);
+        Field listenerStash = publicInstanceField(listener, "this$0", stash);
+        Field targetStashed = publicInstanceField(listener, "val$isStashed", boolean.class);
+        Field timeoutAlarm = publicInstanceField(stash, "mTimeoutAlarm", alarm);
+        Field stashControllers = publicInstanceField(stash, "mControllers", controllers);
+        Field insetsController = publicInstanceField(controllers, "taskbarInsetsController", insets);
+        Method refreshInsets = instanceMethod(
+                insets, "onTaskbarOrBubblebarWindowHeightOrInsetsChanged", void.class);
+        Method isStashed = instanceMethod(stash, "isStashed", boolean.class);
+        Method stashedInApp = instanceMethod(stash, "isStashedInApp", boolean.class);
+        Method schedule = instanceMethod(stash, "tryStartTaskbarTimeout", void.class);
+        Method timeout = instanceMethod(stash, "getTaskbarAutoHideTimeout", long.class);
+        Method onTimeout = instanceMethod(stash, "onTaskbarTimeout", void.class, alarm);
+        Method pending = instanceMethod(alarm, "alarmPending", boolean.class);
+        Method animationStart = instanceMethod(listener, "onAnimationStart", void.class, Animator.class);
+        Method animationEnd = instanceMethod(listener, "onAnimationEnd", void.class, Animator.class);
+        requireDeoptimization(schedule);
+        requireDeoptimization(animationEnd);
+        requireDeoptimization(stash.getDeclaredMethod("-$$Nest$mtryStartTaskbarTimeout", stash));
+        requireDeoptimization(stash.getDeclaredMethod("lambda$init$1"));
+        requireDeoptimization(instanceMethod(stash, "updateTaskbarTimeout", void.class, boolean.class));
+        requireDeoptimization(instanceMethod(alarmListener, "onAlarm", void.class, alarm));
 
-        if (!autoHide) {
-            Class<?> alarm = Class.forName(LAUNCHER_PACKAGE + ".Alarm", false, loader);
-            Class<?> listener = Class.forName(
-                    taskbarPackage + "TaskbarStashController$$ExternalSyntheticLambda0", false, loader);
-            Method timeout = instanceMethod(stash, "onTaskbarTimeout", void.class, alarm);
-            requireDeoptimization(instanceMethod(listener, "onAlarm", void.class, alarm));
-            // Native lock, IME and other visibility rules still bypass this timeout.
-            installed.add(hook(timeout).setExceptionMode(ExceptionMode.PROTECTIVE)
-                    .intercept(chain -> ownsTaskbar(stashActivity.get(chain.getThisObject()))
-                            ? null : chain.proceed()));
-        }
+        // The end callback still clears Trebuchet's animator. Skip only its redundant
+        // scheduling call when reveal or an interaction already armed the native alarm.
+        ThreadLocal<Object> finishingReveal = new ThreadLocal<>();
+        installed.add(hook(schedule).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object controller = chain.getThisObject();
+                    if (!ownsTaskbar(stashActivity.get(controller))) {
+                        return chain.proceed();
+                    }
+                    if (!preferences.getBoolean(AUTO_HIDE, true)
+                            || Boolean.FALSE.equals(inApp.invoke(controller))
+                            || Boolean.TRUE.equals(stashedInApp.invoke(controller))) {
+                        cancelTimeout.invoke(controller);
+                        return null;
+                    }
+                    Object nativeAlarm = timeoutAlarm.get(controller);
+                    if (finishingReveal.get() == controller
+                            && Boolean.TRUE.equals(pending.invoke(nativeAlarm))) {
+                        return null;
+                    }
+                    return chain.proceed();
+                }));
+        installed.add(hook(timeout).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object context = stashActivity.get(chain.getThisObject());
+            if (!ownsTaskbar(context)) {
+                return chain.proceed();
+            }
+            int requested = TaskbarPreferences.timeoutSeconds(preferences) * 1000;
+            AccessibilityManager accessibility =
+                    ((Context) context).getSystemService(AccessibilityManager.class);
+            int effective = accessibility == null ? requested : accessibility.getRecommendedTimeoutMillis(
+                    requested, AccessibilityManager.FLAG_CONTENT_CONTROLS);
+            Log.d(LOG_TAG, "Taskbar timeout armed at uptime " + SystemClock.uptimeMillis()
+                    + " ms (requested " + requested + " ms, effective " + effective + " ms)");
+            return (long) effective;
+        }));
+        installed.add(hook(onTimeout).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object controller = chain.getThisObject();
+            if (ownsTaskbar(stashActivity.get(controller))
+                    && !preferences.getBoolean(AUTO_HIDE, true)) {
+                return null;
+            }
+            return chain.proceed();
+        }));
+        installed.add(hook(animationStart).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object result = chain.proceed();
+            Object controller = listenerStash.get(chain.getThisObject());
+            if (ownsTaskbar(stashActivity.get(controller))
+                    && Boolean.TRUE.equals(inApp.invoke(controller))) {
+                if (targetStashed.getBoolean(chain.getThisObject())) {
+                    Log.d(LOG_TAG, "Taskbar hide animation started at uptime "
+                            + SystemClock.uptimeMillis() + " ms");
+                } else {
+                    schedule.invoke(controller);
+                }
+            }
+            return result;
+        }));
+        installed.add(hook(animationEnd).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object controller = listenerStash.get(chain.getThisObject());
+            if (!ownsTaskbar(stashActivity.get(controller))) {
+                return chain.proceed();
+            }
+            boolean hiding = targetStashed.getBoolean(chain.getThisObject());
+            Object previous = finishingReveal.get();
+            if (!hiding) {
+                finishingReveal.set(controller);
+            }
+            Object result;
+            try {
+                result = chain.proceed();
+            } finally {
+                if (previous == null) {
+                    finishingReveal.remove();
+                } else {
+                    finishingReveal.set(previous);
+                }
+            }
+            if (hiding && Boolean.TRUE.equals(isStashed.invoke(controller))) {
+                // Pinned mode can report stashed height while the animation is running.
+                // Publish the native steady-state insets after the animator is cleared.
+                refreshInsets.invoke(insetsController.get(stashControllers.get(controller)));
+                if (Boolean.TRUE.equals(inApp.invoke(controller))) {
+                    Log.d(LOG_TAG, "Taskbar hide animation ended at uptime "
+                            + SystemClock.uptimeMillis() + " ms");
+                }
+            }
+            return result;
+        }));
     }
 
     private void installTransparency(ClassLoader loader, String taskbarPackage, Class<?> taskbar,

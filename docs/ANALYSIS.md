@@ -84,3 +84,9 @@ The installed `TaskbarStashController.getTaskbarAutoHideTimeout(): long` request
 `TaskbarView.calculateMaxNumIcons(): int` reserves inline navigation-button spacing at both edges before counting native icon cells. Galaga uses gesture navigation and reported five hotseat items with three excluded. The 0.2.1 calculation permits more of those items when they physically fit, reserves two complete cells for native controls, and retains cutout, bubble and edge clearance. It preserves native cell dimensions and falls back to Trebuchet's count for a bottom cutout or start-aligned layout.
 
 Nothing Gallery was foregrounded on the affected screen with a zero bottom navigation, mandatory gesture and tappable inset. That snapshot showed no stale taskbar reservation. It cannot determine how Gallery sizes its own toolbar, so no application-specific layout change was added.
+
+## Alpha v3
+
+In Galaga's verified Trebuchet APK, `TaskbarStashController$1.onAnimationStart(Animator)` updates the stash state, refreshes the native inset providers through `onIsStashedChanged`, and cancels the existing `Alarm`. The pinned content-height path can still return the stashed height during the animation. The native animation-end callback clears the animator and does not republish the insets. Alpha v3 asks Trebuchet to publish them after that callback completes. The actual cause of any remaining navigation control offset must be checked separately from the app inset source.
+
+The same listener formerly armed auto-hide at the end of reveal. Alpha v3 arms Trebuchet's own uptime-based alarm at reveal start and skips redundant arming at reveal end when the alarm is already pending. Native interaction callbacks can still reset it. The scheduler reads the current duration and accessibility recommendation, and ignores Home and pending stash transitions. A divider tap cancels the native alarm before hiding.
