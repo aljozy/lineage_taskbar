@@ -21,6 +21,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.IInterface;
@@ -39,6 +40,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 
 import java.lang.reflect.Array;
@@ -512,7 +514,7 @@ public final class TaskbarModule extends XposedModule {
         requireDeoptimization(motion);
 
         ThreadLocal<Object> evaluatingSwipe = new ThreadLocal<>();
-        Map<Object, Object> pending = new WeakHashMap<>();
+        Map<Object, Object> pending = Collections.synchronizedMap(new WeakHashMap<>());
         installed.add(hook(reveal).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             if (evaluatingSwipe.get() == chain.getThisObject()) {
                 return null;
@@ -522,10 +524,11 @@ public final class TaskbarModule extends XposedModule {
         installed.add(hook(setTarget).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object result = chain.proceed();
             Object taskbar = pending.remove(chain.getThisObject());
-            if (taskbar != null && chain.getArg(0) == lastTask
-                    && isLandscapeTaskbar(context.get(taskbar))
-                    && Boolean.TRUE.equals(isInApp.invoke(context.get(taskbar)))) {
-                reveal.invoke(taskbar, false);
+            if (taskbar != null && chain.getArg(0) == lastTask) {
+                Object activity = context.get(taskbar);
+                if (isLandscapeTaskbar(activity) && Boolean.TRUE.equals(isInApp.invoke(activity))) {
+                    reveal.invoke(taskbar, false);
+                }
             }
             return result;
         }));
@@ -648,6 +651,19 @@ public final class TaskbarModule extends XposedModule {
         Method type = instanceMethod(provider, "getType", int.class);
         Method getSize = instanceMethod(provider, "getInsetsSize", Insets.class);
         Method setSize = instanceMethod(provider, "setInsetsSize", provider, Insets.class);
+        Class<?> sizeOverride = loader.loadClass("android.view.InsetsFrameProvider$InsetsSizeOverride");
+        Class<?> overrideArray = Array.newInstance(sizeOverride, 0).getClass();
+        Method setOverrides = instanceMethod(provider, "setInsetsSizeOverrides", provider, overrideArray);
+        Constructor<?> createOverride = sizeOverride.getConstructor(int.class, Insets.class);
+        int[] appWindowTypes = {
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            WindowManager.LayoutParams.TYPE_APPLICATION,
+            WindowManager.LayoutParams.TYPE_APPLICATION_STARTING
+        };
+        Object[] zeroOverrides = (Object[]) Array.newInstance(sizeOverride, appWindowTypes.length);
+        for (int i = 0; i < appWindowTypes.length; i++) {
+            zeroOverrides[i] = createOverride.newInstance(appWindowTypes[i], Insets.NONE);
+        }
         Method forRotation = instanceMethod(
                 controller, "getInsetsForGravityWithCutout", Insets.class, int.class, int.class, int.class);
         Class<?> resources = Class.forName(
@@ -665,13 +681,24 @@ public final class TaskbarModule extends XposedModule {
                     }
                     int sourceType = (int) type.invoke(source);
                     int rotation = (int) chain.getArg(2);
-                    if (sourceType == WindowInsets.Type.navigationBars()
-                            && (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270)
-                            && Insets.NONE.equals(getSize.invoke(source))) {
-                        // An empty frame leaves the immersive navigation leash transparent.
-                        // Give WindowManager a bottom edge to animate for this taskbar window.
-                        setSize.invoke(source, forRotation.invoke(controllerObject,
-                                1, chain.getArg(1), rotation));
+                    if (sourceType == WindowInsets.Type.navigationBars()) {
+                        Insets nativeSize = (Insets) getSize.invoke(source);
+                        boolean empty = Insets.NONE.equals(nativeSize);
+                        if (empty && (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270)) {
+                            // An empty frame leaves the immersive navigation leash transparent.
+                            setSize.invoke(source, forRotation.invoke(controllerObject,
+                                    1, chain.getArg(1), rotation));
+                        }
+                        // WindowManager fixes the override types at window creation. Keep the
+                        // same types across rotations and use Trebuchet's original app sizes.
+                        Object[] overrides = zeroOverrides;
+                        if (!empty) {
+                            overrides = (Object[]) Array.newInstance(sizeOverride, appWindowTypes.length);
+                            for (int i = 0; i < appWindowTypes.length; i++) {
+                                overrides[i] = createOverride.newInstance(appWindowTypes[i], nativeSize);
+                            }
+                        }
+                        setOverrides.invoke(source, (Object) overrides);
                     }
                     if (sourceType == WindowInsets.Type.mandatorySystemGestures()
                             && Boolean.TRUE.equals(pinned.invoke(context))) {
@@ -943,6 +970,9 @@ public final class TaskbarModule extends XposedModule {
         requireDeoptimization(stash.getDeclaredMethod("lambda$init$1"));
         requireDeoptimization(instanceMethod(stash, "updateTaskbarTimeout", void.class, boolean.class));
         requireDeoptimization(instanceMethod(alarmListener, "onAlarm", void.class, alarm));
+        Set<Object> landscapeTouches = Collections.newSetFromMap(new WeakHashMap<>());
+        installLandscapeTouch(loader, taskbarPackage, taskbar, stashController, getControllers,
+                inApp, isStashed, cancelTimeout, schedule, landscapeTouches, installed);
 
         // The end callback still clears Trebuchet's animator. Skip only its redundant
         // scheduling call when reveal or an interaction already armed the native alarm.
@@ -956,6 +986,7 @@ public final class TaskbarModule extends XposedModule {
                     if (!preferences.getBoolean(AUTO_HIDE, true)
                             || Boolean.FALSE.equals(inApp.invoke(controller))
                             || Boolean.TRUE.equals(stashedInApp.invoke(controller))
+                            || landscapeTouches.contains(controller)
                             || Boolean.TRUE.equals(dragging.invoke(dragController.get(
                                     stashControllers.get(controller))))) {
                         cancelTimeout.invoke(controller);
@@ -986,6 +1017,7 @@ public final class TaskbarModule extends XposedModule {
             Object controller = chain.getThisObject();
             if (ownsTaskbar(stashActivity.get(controller))
                     && (!preferences.getBoolean(AUTO_HIDE, true)
+                            || landscapeTouches.contains(controller)
                             || Boolean.TRUE.equals(dragging.invoke(dragController.get(
                                     stashControllers.get(controller)))))) {
                 return null;
@@ -1058,6 +1090,72 @@ public final class TaskbarModule extends XposedModule {
                 }
             }
             return result;
+        }));
+    }
+
+    private void installLandscapeTouch(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
+            Field stashController, Method getControllers, Method inApp, Method isStashed,
+            Method cancelTimeout, Method schedule, Set<Object> landscapeTouches,
+            List<HookHandle> installed) throws ReflectiveOperationException {
+        Class<?> layer = loader.loadClass(taskbarPackage + "TaskbarDragLayer");
+        Class<?> touch = loader.loadClass(taskbarPackage + "TaskbarStashViaTouchController");
+        Field activity = publicInstanceField(touch, "activity", taskbar);
+        Field threshold = publicInstanceField(touch, "gestureHeightYThreshold", float.class);
+        Method getLayer = instanceMethod(taskbar, "getDragLayer", layer);
+        Method bounds = instanceMethod(layer, "getLastDrawnTransientRect", RectF.class);
+        Method dispatch = instanceMethod(layer, "dispatchTouchEvent", boolean.class, MotionEvent.class);
+        Method intercept = instanceMethod(touch, "onControllerInterceptTouchEvent", boolean.class,
+                MotionEvent.class);
+        installed.add(hook(dispatch).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            MotionEvent event = (MotionEvent) chain.getArg(0);
+            int action = event.getActionMasked();
+            if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP
+                    && action != MotionEvent.ACTION_CANCEL) {
+                return chain.proceed();
+            }
+            View dragLayer = (View) chain.getThisObject();
+            Context context = dragLayer.getContext();
+            if (action == MotionEvent.ACTION_DOWN ? !isLandscapeTaskbar(context) : !ownsTaskbar(context)) {
+                return chain.proceed();
+            }
+            Object controller = stashController.get(getControllers.invoke(context));
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (Boolean.TRUE.equals(inApp.invoke(controller))
+                        && Boolean.FALSE.equals(isStashed.invoke(controller))) {
+                    landscapeTouches.add(controller);
+                    cancelTimeout.invoke(controller);
+                }
+                return chain.proceed();
+            }
+            try {
+                return chain.proceed();
+            } finally {
+                if (landscapeTouches.remove(controller)) {
+                    schedule.invoke(controller);
+                }
+            }
+        }));
+        installed.add(hook(intercept).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            MotionEvent event = (MotionEvent) chain.getArg(0);
+            Object controller = chain.getThisObject();
+            Object context = activity.get(controller);
+            if (event.getActionMasked() != MotionEvent.ACTION_DOWN || !isLandscapeTaskbar(context)) {
+                return chain.proceed();
+            }
+            Object stash = stashController.get(getControllers.invoke(context));
+            RectF drawnBounds = (RectF) bounds.invoke(getLayer.invoke(context));
+            if (!landscapeTouches.contains(stash) || !drawnBounds.contains(event.getX(), event.getY())) {
+                return chain.proceed();
+            }
+            // The native controller treats a background down above the gesture strip as
+            // outside. Exempt the drawn bar while leaving native icon and swipe handling active.
+            float stripTop = threshold.getFloat(controller);
+            threshold.setFloat(controller, Math.min(stripTop, event.getRawY()));
+            try {
+                return chain.proceed();
+            } finally {
+                threshold.setFloat(controller, stripTop);
+            }
         }));
     }
 
