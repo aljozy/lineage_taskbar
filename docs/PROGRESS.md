@@ -53,4 +53,9 @@
 - `checkpoint/landscape-mode-bug-fixes-base` preserves the 0.3.3 tree at `022ca8d`. The HTTPS push of `alpha_v3` lacked GitHub credentials. Continue with local commits as requested.
 - `bfb108a` contains the validated 0.3.4 gesture fix. On Galaga, a short swipe revealed the bar over Settings and the longer swipe reached Home without arming an in-app reveal timeout.
 - 0.3.6 keeps a fullscreen background press active, rearms the configured timer on release and preserves the app's fullscreen state after hide. Both landscape rotations, transparent mode, the native All Apps tap, and a portrait reveal were exercised. Normal app window types retain zero reservation when the native source is empty. See [TEST_RESULTS.md](TEST_RESULTS.md) for measurements and remaining scenarios.
-- Latest restore point is `checkpoint/landscape-mode-bug-fixes-verified`. The signed 0.3.6 APK is `app/build/outputs/apk/debug/app-debug.apk`. Fresh-process recovery passed and the module was re-enabled. Retest reveal while split screen stays active and verify the remote branches once GitHub authentication is available.
+- `checkpoint/landscape-mode-bug-fixes-verified` preserves 0.3.6. Fresh-process recovery passed and the module was re-enabled. A follow-up verified reveal with both split-screen panes visible in portrait and in landscape.
+
+## Home status bar
+
+- `checkpoint/pre-home-status-bar` preserves the branch at `57d6389`. Reproduced the hidden Home status bar on 0.3.6 and traced it to the explicit Home-window hide hook from 0.3.1. Removed the Home hook and its bookkeeping in 0.3.7.
+- `checkpoint/home-status-bar-verified` tracks the validated 0.3.7 implementation. The signed APK is `app/build/outputs/apk/debug/app-debug.apk`. Galaga passed Home and immersive transitions, rotation, split-screen, bubbles, and stock recovery. The module and its original preferences were restored after reinstall. GitHub HTTPS still requires credentials for publication.

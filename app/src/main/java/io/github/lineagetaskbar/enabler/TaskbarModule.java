@@ -11,7 +11,6 @@ import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LOG_TAG;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TESTED_SDK;
 
 import android.animation.Animator;
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -39,7 +38,6 @@ import android.view.Surface;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 
@@ -373,16 +371,6 @@ public final class TaskbarModule extends XposedModule {
                 installBubbleTap(loader, taskbarPackage, taskbarContext, stash, modulePreferences);
             } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
                 log(Log.WARN, LOG_TAG, "Native app bubble shortcut unavailable.");
-            }
-            List<HookHandle> homeHooks = new ArrayList<>();
-            try {
-                installHomeStatusBar(loader, homeHooks);
-                installed.addAll(homeHooks);
-            } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
-                for (HookHandle handle : homeHooks) {
-                    handle.unhook();
-                }
-                log(Log.WARN, LOG_TAG, "Home status bar control unavailable.");
             }
             log(Log.INFO, LOG_TAG, "Installed isolated launcher taskbar hooks.");
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
@@ -735,67 +723,6 @@ public final class TaskbarModule extends XposedModule {
                     }
                     return chain.proceed();
                 }));
-    }
-
-    private void installHomeStatusBar(ClassLoader loader, List<HookHandle> installed)
-            throws ReflectiveOperationException {
-        Class<?> launcher = Class.forName(LAUNCHER_PACKAGE + ".Launcher", false, loader);
-        Class<?> state = Class.forName(LAUNCHER_PACKAGE + ".LauncherState", false, loader);
-        Class<?> manager = Class.forName(LAUNCHER_PACKAGE + ".statemanager.StateManager", false, loader);
-        Class<?> baseState = Class.forName(LAUNCHER_PACKAGE + ".statemanager.BaseState", false, loader);
-        Object home = state.getField("NORMAL").get(null);
-        Method managerFor = instanceMethod(launcher, "getStateManager", manager);
-        Method currentState = instanceMethod(manager, "getState", baseState);
-        Method windowFocus = instanceMethod(launcher, "onWindowFocusChanged", void.class, boolean.class);
-        Method stateStart = instanceMethod(launcher, "onStateSetStart", void.class, state);
-        Method stateEnd = instanceMethod(launcher, "onStateSetEnd", void.class, state);
-        Method pause = instanceMethod(launcher, "onPause", void.class);
-        Set<Activity> hiddenOnHome = Collections.newSetFromMap(new WeakHashMap<>());
-        installed.add(hook(windowFocus).setExceptionMode(ExceptionMode.PROTECTIVE)
-                .intercept(chain -> {
-                    Object result = chain.proceed();
-                    Activity activity = (Activity) chain.getThisObject();
-                    if (Boolean.TRUE.equals(chain.getArg(0))) {
-                        updateHomeStatusBar(activity, hiddenOnHome,
-                                currentState.invoke(managerFor.invoke(activity)) == home);
-                    }
-                    return result;
-                }));
-        installed.add(hook(stateStart).setExceptionMode(ExceptionMode.PROTECTIVE)
-                .intercept(chain -> {
-                    Object result = chain.proceed();
-                    if (chain.getArg(0) != home) {
-                        updateHomeStatusBar((Activity) chain.getThisObject(), hiddenOnHome, false);
-                    }
-                    return result;
-                }));
-        installed.add(hook(stateEnd).setExceptionMode(ExceptionMode.PROTECTIVE)
-                .intercept(chain -> {
-                    Object result = chain.proceed();
-                    Activity activity = (Activity) chain.getThisObject();
-                    if (chain.getArg(0) == home && activity.hasWindowFocus()) {
-                        updateHomeStatusBar(activity, hiddenOnHome, true);
-                    }
-                    return result;
-                }));
-        installed.add(hook(pause).setExceptionMode(ExceptionMode.PROTECTIVE)
-                .intercept(chain -> {
-                    updateHomeStatusBar((Activity) chain.getThisObject(), hiddenOnHome, false);
-                    return chain.proceed();
-                }));
-    }
-
-    private static void updateHomeStatusBar(Activity activity, Set<Activity> hiddenOnHome,
-            boolean hide) {
-        WindowInsetsController insets = activity.getWindow().getInsetsController();
-        if (insets == null) {
-            return;
-        }
-        if (hide && hiddenOnHome.add(activity)) {
-            insets.hide(WindowInsets.Type.statusBars());
-        } else if (!hide && hiddenOnHome.remove(activity)) {
-            insets.show(WindowInsets.Type.statusBars());
-        }
     }
 
     private void installIconCapacity(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
