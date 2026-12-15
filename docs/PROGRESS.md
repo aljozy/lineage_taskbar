@@ -47,3 +47,9 @@
 - Reproduced the fullscreen landscape failure on Galaga with 0.3.1. Quickstep selected its reset consumer for the first swipe while immersive navigation was hidden. The taskbar already had the correct landscape width and sufficient icon capacity.
 - Built and installed 0.3.2 with approval, and started a fresh Trebuchet process. The candidate registered the native taskbar reveal consumer around the reset consumer for eligible immersive landscape swipes. A single swipe unstashed the bar, but the final reverse-landscape capture found the surface still transparent and invisible to InputDispatcher.
 - Built and signed 0.3.3 to test a one-pixel navigation source for the module's landscape taskbar when the native navigation source is empty. The source is scoped to the two landscape rotations. Device verification requires both a visible row and a successful icon tap. See [TEST_RESULTS.md](TEST_RESULTS.md) for measured results.
+
+## Landscape fixes branch
+
+- `checkpoint/landscape-mode-bug-fixes-base` preserves the 0.3.3 tree at `022ca8d`. The HTTPS push of `alpha_v3` lacked GitHub credentials. Continue with local commits as requested.
+- 0.3.4 defers the in-app landscape reveal until Quickstep has selected the gesture destination. On Galaga, a 65 px swipe revealed the bar over Settings and the longer swipe still reached Home without arming an in-app reveal timeout.
+- Fullscreen Flow showed the transparent taskbar and opened its native All Apps panel from a tap. The background tap above its icon row still triggered an early stash. Correct that native hit test and recheck the timer and fullscreen restoration.

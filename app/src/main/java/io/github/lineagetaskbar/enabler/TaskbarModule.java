@@ -50,6 +50,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -451,6 +452,8 @@ public final class TaskbarModule extends XposedModule {
         Method isLauncherStashed = instanceMethod(
                 taskbarContext, "isInStashedLauncherState", boolean.class);
         Method cleanup = instanceMethod(taskbarContext, "addInputConsumerToCleanUp", void.class, input);
+        deferLandscapeReveal(loader, quickstep, unstash, reset, input, proxy, gestureState,
+                taskbarContext, isInApp, installed);
 
         installed.add(hook(select).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object original = chain.proceed();
@@ -465,9 +468,7 @@ public final class TaskbarModule extends XposedModule {
             if (!ownsTaskbar(context) || !Boolean.TRUE.equals(isInApp.invoke(context))) {
                 return original;
             }
-            Display display = ((Context) context).getDisplay();
-            if (display == null || (display.getRotation() != Surface.ROTATION_90
-                    && display.getRotation() != Surface.ROTATION_270)) {
+            if (!isLandscapeTaskbar(context)) {
                 return original;
             }
             Object state = chain.getArg(3);
@@ -488,6 +489,93 @@ public final class TaskbarModule extends XposedModule {
             cleanup.invoke(context, consumer);
             return consumer;
         }));
+    }
+
+    private void deferLandscapeReveal(ClassLoader loader, String quickstep, Class<?> unstash,
+            Class<?> reset, Class<?> input, Class<?> proxy, Class<?> gestureState,
+            Class<?> taskbarContext, Method isInApp, List<HookHandle> installed)
+            throws ReflectiveOperationException {
+        Class<?> delegateType = loader.loadClass(quickstep + "inputconsumers.DelegateInputConsumer");
+        Class<?> endTarget = loader.loadClass(quickstep + "GestureState$GestureEndTarget");
+        Field delegate = declaredInstanceField(delegateType, "mDelegate", input);
+        Field api = declaredInstanceField(unstash, "mTaskbarApiProxy", proxy);
+        Field gesture = declaredInstanceField(unstash, "mGestureState", gestureState);
+        Field passed = declaredInstanceField(unstash, "mHasPassedTaskbarNavThreshold", boolean.class);
+        Field context = publicInstanceField(proxy, "taskbarActivityContext", taskbarContext);
+        Object lastTask = endTarget.getField("LAST_TASK").get(null);
+        Method target = instanceMethod(gestureState, "getEndTarget", endTarget);
+        Method setTarget = instanceMethod(gestureState, "setEndTarget", void.class,
+                endTarget, boolean.class);
+        Method animationRunning = instanceMethod(gestureState, "isRecentsAnimationRunning", boolean.class);
+        Method motion = instanceMethod(unstash, "onMotionEvent", void.class, MotionEvent.class);
+        Method reveal = instanceMethod(proxy, "onSwipeToUnstashTaskbar", void.class, boolean.class);
+        requireDeoptimization(motion);
+
+        ThreadLocal<Object> evaluatingSwipe = new ThreadLocal<>();
+        Map<Object, Object> pending = new WeakHashMap<>();
+        installed.add(hook(reveal).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            if (evaluatingSwipe.get() == chain.getThisObject()) {
+                return null;
+            }
+            return chain.proceed();
+        }));
+        installed.add(hook(setTarget).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object result = chain.proceed();
+            Object taskbar = pending.remove(chain.getThisObject());
+            if (taskbar != null && chain.getArg(0) == lastTask
+                    && isLandscapeTaskbar(context.get(taskbar))
+                    && Boolean.TRUE.equals(isInApp.invoke(context.get(taskbar)))) {
+                reveal.invoke(taskbar, false);
+            }
+            return result;
+        }));
+        installed.add(hook(motion).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            MotionEvent event = (MotionEvent) chain.getArg(0);
+            int action = event.getActionMasked();
+            if ((action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP)
+                    || event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+                return chain.proceed();
+            }
+            Object consumer = chain.getThisObject();
+            Object taskbar = api.get(consumer);
+            if (taskbar == null || reset.isInstance(delegate.get(consumer))) {
+                return chain.proceed();
+            }
+            Object activity = context.get(taskbar);
+            if (!isLandscapeTaskbar(activity) || !Boolean.TRUE.equals(isInApp.invoke(activity))) {
+                return chain.proceed();
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                // Keep the native threshold and let Quickstep choose the navigation destination.
+                evaluatingSwipe.set(taskbar);
+                try {
+                    return chain.proceed();
+                } finally {
+                    evaluatingSwipe.remove();
+                }
+            }
+            boolean crossedThreshold = passed.getBoolean(consumer);
+            Object result = chain.proceed();
+            if (crossedThreshold) {
+                Object swipe = gesture.get(consumer);
+                Object destination = target.invoke(swipe);
+                if (destination == null && Boolean.TRUE.equals(animationRunning.invoke(swipe))) {
+                    pending.put(swipe, taskbar);
+                } else if (destination == null || destination == lastTask) {
+                    reveal.invoke(taskbar, false);
+                }
+            }
+            return result;
+        }));
+    }
+
+    private boolean isLandscapeTaskbar(Object context) {
+        if (!ownsTaskbar(context)) {
+            return false;
+        }
+        Display display = ((Context) context).getDisplay();
+        return display != null && (display.getRotation() == Surface.ROTATION_90
+                || display.getRotation() == Surface.ROTATION_270);
     }
 
     private void stopSharedProfileUpdates(ClassLoader loader, String taskbarPackage,
@@ -1149,6 +1237,16 @@ public final class TaskbarModule extends XposedModule {
         if (field.getType() != type || !Modifier.isPublic(modifiers) || Modifier.isStatic(modifiers)) {
             throw new NoSuchFieldException(name);
         }
+        return field;
+    }
+
+    private static Field declaredInstanceField(Class<?> owner, String name, Class<?> type)
+            throws NoSuchFieldException {
+        Field field = owner.getDeclaredField(name);
+        if (field.getType() != type || Modifier.isStatic(field.getModifiers())) {
+            throw new NoSuchFieldException(name);
+        }
+        field.setAccessible(true);
         return field;
     }
 }

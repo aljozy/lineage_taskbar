@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.lineagetaskbar.enabler"
         minSdk = 36
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.3.3"
+        versionCode = 15
+        versionName = "0.3.4"
     }
 
     buildFeatures {
