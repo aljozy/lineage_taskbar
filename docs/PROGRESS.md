@@ -32,3 +32,18 @@
 - Alpha v2 is checkpointed at `5763b4e` with an identical tree to `2d7e64e`. Alpha v1 remains at `8ff8702`. Development is on `alpha_v3`.
 - Galaga's installed launcher APK matches the existing device dump. REA and JADX are unavailable in this session. The installed SDK's DEX tools supplied the targeted disassembly.
 - The first stability candidate loaded on Galaga after the approved module update and Trebuchet restart. Portrait testing confirmed reveal and hide with the gesture pill hidden. Continue with the final candidate, rotation, icon fit, split-screen, native multitasking, and recovery.
+
+## December 14 inset investigation
+
+- `checkpoint/alpha-v3-pre-inset-2026-12-14` captures HEAD `79d58c2` and all five pre-existing working-tree edits. The installed 0.3.0 APK was preserved in temporary storage for device rollback.
+- Reproduced the Flow 3.0.5 padding exception on the enabled build. A fresh process with the master switch off restored the stock phone profile and Flow background/resume worked for the device owner.
+- The 0.3.1 candidate restores native transient inset sizing, keeps the existing provider snapshot protection, treats the transparent pinned bar as an overlay, and requests hidden status bars on the Home window. The revision also retains the stock mandatory gesture source in both pinned modes.
+- Flow, fullscreen landscape reveal and return, the notification shade, opaque and transparent pinning, split screen, native bubbles, and the configured timeout were exercised on Galaga. See the build and per-state measurements in [TEST_RESULTS.md](TEST_RESULTS.md).
+- The revised APK passed the reboot and uninstall recovery checks. Trebuchet's native transient setting was restored before the uninstall, and the verified APK was reinstalled.
+
+## December 15 landscape reveal
+
+- `checkpoint/pre-landscape-2026-12-15` captures HEAD and all nine existing working-tree edits before this fix.
+- Reproduced the fullscreen landscape failure on Galaga with 0.3.1. Quickstep selected its reset consumer for the first swipe while immersive navigation was hidden. The taskbar already had the correct landscape width and sufficient icon capacity.
+- Built and installed 0.3.2 with approval, and started a fresh Trebuchet process. The candidate registered the native taskbar reveal consumer around the reset consumer for eligible immersive landscape swipes. A single swipe unstashed the bar, but the final reverse-landscape capture found the surface still transparent and invisible to InputDispatcher.
+- Built and signed 0.3.3 to test a one-pixel navigation source for the module's landscape taskbar when the native navigation source is empty. The source is scoped to the two landscape rotations. Device verification requires both a visible row and a successful icon tap. See [TEST_RESULTS.md](TEST_RESULTS.md) for measured results.

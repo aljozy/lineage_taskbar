@@ -2,6 +2,7 @@
 package io.github.lineagetaskbar.enabler;
 
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.AUTO_HIDE;
+import static io.github.lineagetaskbar.enabler.TaskbarPreferences.BUBBLES_ON_TAP;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.ENABLED;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TRANSPARENT;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.GROUP;
@@ -10,21 +11,38 @@ import static io.github.lineagetaskbar.enabler.TaskbarPreferences.LOG_TAG;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TESTED_SDK;
 
 import android.animation.Animator;
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Canvas;
+import android.graphics.Insets;
 import android.graphics.Paint;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.os.IInterface;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.os.Process;
 import android.os.SystemClock;
+import android.os.UserHandle;
+import android.util.AttributeSet;
 import android.util.Log;
 import android.view.Display;
 import android.view.DisplayCutout;
+import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.accessibility.AccessibilityManager;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -44,6 +62,11 @@ import io.github.libxposed.api.XposedModule;
  * The verified Trebuchet factory supplies the configuration before the profile computes sizes.
  */
 public final class TaskbarModule extends XposedModule {
+    private static final int DEFAULT_APP_SLOTS = 5;
+    private static final int TASKBAR_CONTROL_SLOTS = 2;
+    // QuickStepContract.SYSUI_STATE_NAV_BAR_HIDDEN on the verified Trebuchet build.
+    private static final long NAV_BAR_HIDDEN = 1L << 1;
+
     private static final String PROFILE_PACKAGE = LAUNCHER_PACKAGE + ".deviceprofile.";
 
     private String process;
@@ -334,12 +357,29 @@ public final class TaskbarModule extends XposedModule {
                     return result;
                 }));
             stopSharedProfileUpdates(loader, taskbarPackage, profile, taskbarContext, installed);
-            installInsets(loader, taskbarPackage, stash, activity, transientMode, installed);
+            boolean transparent = modulePreferences.getBoolean(TRANSPARENT, false);
+            installInsets(loader, taskbarPackage, stash, activity, pinned, transparent, installed);
             installIconCapacity(loader, taskbarPackage, taskbarContext, profile, properties, installed);
             installVisibility(loader, taskbarPackage, taskbarContext, stash, activity,
                     transientMode, modulePreferences, installed);
-            if (modulePreferences.getBoolean(TRANSPARENT, false)) {
+            installLandscapeReveal(loader, taskbarPackage, taskbarContext, installed);
+            if (transparent) {
                 installTransparency(loader, taskbarPackage, taskbarContext, installed);
+            }
+            try {
+                installBubbleTap(loader, taskbarPackage, taskbarContext, stash, modulePreferences);
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+                log(Log.WARN, LOG_TAG, "Native app bubble shortcut unavailable.");
+            }
+            List<HookHandle> homeHooks = new ArrayList<>();
+            try {
+                installHomeStatusBar(loader, homeHooks);
+                installed.addAll(homeHooks);
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+                for (HookHandle handle : homeHooks) {
+                    handle.unhook();
+                }
+                log(Log.WARN, LOG_TAG, "Home status bar control unavailable.");
             }
             log(Log.INFO, LOG_TAG, "Installed isolated launcher taskbar hooks.");
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
@@ -371,6 +411,85 @@ public final class TaskbarModule extends XposedModule {
         return context != null && !hookFailed.get() && taskbarContexts.contains(context);
     }
 
+    private void installLandscapeReveal(ClassLoader loader, String taskbarPackage,
+            Class<?> taskbarContext, List<HookHandle> installed) throws ReflectiveOperationException {
+        String quickstep = "com.android.quickstep.";
+        String system = "com.android.systemui.shared.system.";
+        Class<?> input = loader.loadClass(quickstep + "InputConsumer");
+        Class<?> utils = loader.loadClass(quickstep + "InputConsumerUtils");
+        Class<?> deviceState = loader.loadClass(quickstep + "RecentsAnimationDeviceState");
+        Class<?> gestureState = loader.loadClass(quickstep + "GestureState");
+        Class<?> manager = loader.loadClass(taskbarPackage + "TaskbarManager");
+        Class<?> monitor = loader.loadClass(system + "InputMonitorCompat");
+        Class<?> overview = loader.loadClass(quickstep + "OverviewCommandHelper");
+        Class<?> reset = loader.loadClass(quickstep + "inputconsumers.ResetGestureInputConsumer");
+        Class<?> unstash = loader.loadClass(quickstep + "inputconsumers.TaskbarUnstashInputConsumer");
+        Class<?> proxy = loader.loadClass(taskbarPackage + "TaskbarApiProxy");
+        Constructor<?> createProxy = proxy.getConstructor(taskbarContext);
+        Constructor<?> createUnstash = unstash.getConstructor(input, monitor, proxy,
+                DisplayManager.class, overview, gestureState, int.class);
+        Method select = utils.getMethod("newConsumer", Context.class, boolean.class,
+                loader.loadClass(quickstep + "OverviewComponentObserver"), deviceState, gestureState,
+                gestureState, loader.loadClass(quickstep + "TaskAnimationManager"), monitor,
+                loader.loadClass(quickstep + "AbsSwipeUpHandler$Factory"), Consumer.class,
+                loader.loadClass(system + "InputChannelCompat$InputEventReceiver"), manager,
+                overview, MotionEvent.class, loader.loadClass(quickstep + "RotationTouchHelper"),
+                loader.loadClass("com.android.wm.shell.shared.desktopmode.DesktopState"),
+                loader.loadClass(LAUNCHER_PACKAGE + ".statehandlers.DesktopVisibilityController"));
+        if (select.getReturnType() != input || !Modifier.isStatic(select.getModifiers())) {
+            throw new NoSuchMethodException("InputConsumerUtils.newConsumer");
+        }
+        Method flags = instanceMethod(deviceState, "getSysuiStateFlags", long.class);
+        Method gestural = instanceMethod(deviceState, "isFullyGesturalNavMode", boolean.class);
+        Method gesturesAllowed = deviceState.getDeclaredMethod("canStartAnyGesture");
+        gesturesAllowed.setAccessible(true);
+        Method displayId = instanceMethod(gestureState, "getDisplayId", int.class);
+        Method taskbarForDisplay = instanceMethod(manager, "getTaskbarForDisplay",
+                taskbarContext, int.class);
+        Method isInApp = instanceMethod(taskbarContext, "isInApp", boolean.class);
+        Method isStashed = instanceMethod(taskbarContext, "isTaskbarStashed", boolean.class);
+        Method isLauncherStashed = instanceMethod(
+                taskbarContext, "isInStashedLauncherState", boolean.class);
+        Method cleanup = instanceMethod(taskbarContext, "addInputConsumerToCleanUp", void.class, input);
+
+        installed.add(hook(select).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object original = chain.proceed();
+            MotionEvent event = (MotionEvent) chain.getArg(13);
+            Object gesture = chain.getArg(5);
+            if (!reset.isInstance(original) || event.getActionMasked() != MotionEvent.ACTION_DOWN
+                    || event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER
+                    || (int) displayId.invoke(gesture) != Display.DEFAULT_DISPLAY) {
+                return original;
+            }
+            Object context = taskbarForDisplay.invoke(chain.getArg(11), Display.DEFAULT_DISPLAY);
+            if (!ownsTaskbar(context) || !Boolean.TRUE.equals(isInApp.invoke(context))) {
+                return original;
+            }
+            Display display = ((Context) context).getDisplay();
+            if (display == null || (display.getRotation() != Surface.ROTATION_90
+                    && display.getRotation() != Surface.ROTATION_270)) {
+                return original;
+            }
+            Object state = chain.getArg(3);
+            if (((long) flags.invoke(state) & NAV_BAR_HIDDEN) == 0
+                    || !Boolean.TRUE.equals(gestural.invoke(state))
+                    || !Boolean.TRUE.equals(gesturesAllowed.invoke(state))
+                    || !Boolean.TRUE.equals(isStashed.invoke(context))
+                    || Boolean.TRUE.equals(isLauncherStashed.invoke(context))) {
+                return original;
+            }
+
+            // Keep Quickstep's reset consumer as the delegate so this swipe has no Home or
+            // Overview handler. Trebuchet still owns the reveal threshold and gesture lifetime.
+            Context service = (Context) chain.getArg(0);
+            Object consumer = createUnstash.newInstance(original, chain.getArg(7),
+                    createProxy.newInstance(context), service.getSystemService(DisplayManager.class),
+                    chain.getArg(12), gesture, ViewConfiguration.get(service).getScaledTouchSlop());
+            cleanup.invoke(context, consumer);
+            return consumer;
+        }));
+    }
+
     private void stopSharedProfileUpdates(ClassLoader loader, String taskbarPackage,
             Class<?> profile, Class<?> taskbarContext, List<HookHandle> installed)
             throws ReflectiveOperationException {
@@ -393,12 +512,8 @@ public final class TaskbarModule extends XposedModule {
     }
 
     private void installInsets(ClassLoader loader, String taskbarPackage, Class<?> stash,
-            Field activity, Method transientMode, List<HookHandle> installed)
+            Field activity, Method pinned, boolean transparent, List<HookHandle> installed)
             throws ReflectiveOperationException {
-        Method contentHeight = instanceMethod(stash, "getContentHeightToReportToApps", int.class);
-        Method touchableHeight = instanceMethod(stash, "getTouchableHeight", int.class);
-        Method stashed = instanceMethod(stash, "isStashed", boolean.class);
-        Method inApp = instanceMethod(stash, "isInApp", boolean.class);
         Class<?> controller = Class.forName(taskbarPackage + "TaskbarInsetsController", false, loader);
         Class<?> provider = Class.forName("android.view.InsetsFrameProvider", false, loader);
         Method setProvider = instanceMethod(controller, "setProviderInsets", void.class,
@@ -417,8 +532,8 @@ public final class TaskbarModule extends XposedModule {
             throw new NoSuchFieldException("InsetsFrameProvider.CREATOR");
         }
         Parcelable.Creator<?> creator = (Parcelable.Creator<?>) creatorField.get(null);
-        requireDeoptimization(setProvider);
         requireDeoptimization(refreshInsets);
+        requireDeoptimization(setProvider);
         installed.add(hook(reuseProviders).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     if (!ownsTaskbar(insetContext.get(chain.getThisObject()))) {
@@ -442,22 +557,130 @@ public final class TaskbarModule extends XposedModule {
                     }
                     return chain.proceed(new Object[]{copy, chain.getArg(1)});
                 }));
+        Method type = instanceMethod(provider, "getType", int.class);
+        Method getSize = instanceMethod(provider, "getInsetsSize", Insets.class);
+        Method setSize = instanceMethod(provider, "setInsetsSize", provider, Insets.class);
+        Method forRotation = instanceMethod(
+                controller, "getInsetsForGravityWithCutout", Insets.class, int.class, int.class, int.class);
+        Class<?> resources = Class.forName(
+                LAUNCHER_PACKAGE + ".testing.shared.ResourceUtils", false, loader);
+        Method navigationSize = resources.getMethod(
+                "getNavbarSize", String.class, android.content.res.Resources.class);
+        installed.add(hook(setProvider).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    Object controllerObject = chain.getThisObject();
+                    Object context = insetContext.get(controllerObject);
+                    Object source = chain.getArg(0);
+                    if (!ownsTaskbar(context)) {
+                        return result;
+                    }
+                    int sourceType = (int) type.invoke(source);
+                    int rotation = (int) chain.getArg(2);
+                    if (sourceType == WindowInsets.Type.navigationBars()
+                            && (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270)
+                            && Insets.NONE.equals(getSize.invoke(source))) {
+                        // An empty frame leaves the immersive navigation leash transparent.
+                        // Give WindowManager a bottom edge to animate for this taskbar window.
+                        setSize.invoke(source, forRotation.invoke(controllerObject,
+                                1, chain.getArg(1), rotation));
+                    }
+                    if (sourceType == WindowInsets.Type.mandatorySystemGestures()
+                            && Boolean.TRUE.equals(pinned.invoke(context))) {
+                        // Pinned mode normally ties this source to the app reservation, which
+                        // can vanish on stash. Retain the phone's native gesture size.
+                        int gestureHeight = (int) navigationSize.invoke(null,
+                                "navigation_bar_gesture_height", ((Context) context).getResources());
+                        setSize.invoke(source, forRotation.invoke(controllerObject,
+                                gestureHeight, chain.getArg(1), chain.getArg(2)));
+                    }
+                    return result;
+                }));
+        if (!transparent) {
+            return;
+        }
+
+        // A transparent pinned bar overlays content, like the native transient bar.
+        // Retain the native stashed navigation height, including the gesture hint.
+        Method contentHeight = instanceMethod(stash, "getContentHeightToReportToApps", int.class);
+        Method tappableHeight = instanceMethod(stash, "getTappableHeightToReportToApps", int.class);
+        Method stashedHeight = instanceMethod(stash, "getStashedHeight", int.class);
+        Method stashed = instanceMethod(stash, "isStashed", boolean.class);
+        Method inApp = instanceMethod(stash, "isInApp", boolean.class);
+        requireDeoptimization(tappableHeight);
         installed.add(hook(contentHeight).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
-                    Object original = chain.proceed();
                     Object controllerObject = chain.getThisObject();
                     Object context = activity.get(controllerObject);
-                    if (!ownsTaskbar(context)) {
-                        return original;
-                    }
-                    // Transient taskbar normally reports only the stashed height to apps.
-                    if (Boolean.TRUE.equals(transientMode.invoke(context))
+                    if (ownsTaskbar(context)
+                            && Boolean.TRUE.equals(pinned.invoke(context))
                             && Boolean.TRUE.equals(inApp.invoke(controllerObject))
                             && Boolean.FALSE.equals(stashed.invoke(controllerObject))) {
-                        return Math.max((int) original, (int) touchableHeight.invoke(controllerObject));
+                        return stashedHeight.invoke(controllerObject);
                     }
-                    return original;
+                    return chain.proceed();
                 }));
+    }
+
+    private void installHomeStatusBar(ClassLoader loader, List<HookHandle> installed)
+            throws ReflectiveOperationException {
+        Class<?> launcher = Class.forName(LAUNCHER_PACKAGE + ".Launcher", false, loader);
+        Class<?> state = Class.forName(LAUNCHER_PACKAGE + ".LauncherState", false, loader);
+        Class<?> manager = Class.forName(LAUNCHER_PACKAGE + ".statemanager.StateManager", false, loader);
+        Class<?> baseState = Class.forName(LAUNCHER_PACKAGE + ".statemanager.BaseState", false, loader);
+        Object home = state.getField("NORMAL").get(null);
+        Method managerFor = instanceMethod(launcher, "getStateManager", manager);
+        Method currentState = instanceMethod(manager, "getState", baseState);
+        Method windowFocus = instanceMethod(launcher, "onWindowFocusChanged", void.class, boolean.class);
+        Method stateStart = instanceMethod(launcher, "onStateSetStart", void.class, state);
+        Method stateEnd = instanceMethod(launcher, "onStateSetEnd", void.class, state);
+        Method pause = instanceMethod(launcher, "onPause", void.class);
+        Set<Activity> hiddenOnHome = Collections.newSetFromMap(new WeakHashMap<>());
+        installed.add(hook(windowFocus).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    Activity activity = (Activity) chain.getThisObject();
+                    if (Boolean.TRUE.equals(chain.getArg(0))) {
+                        updateHomeStatusBar(activity, hiddenOnHome,
+                                currentState.invoke(managerFor.invoke(activity)) == home);
+                    }
+                    return result;
+                }));
+        installed.add(hook(stateStart).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (chain.getArg(0) != home) {
+                        updateHomeStatusBar((Activity) chain.getThisObject(), hiddenOnHome, false);
+                    }
+                    return result;
+                }));
+        installed.add(hook(stateEnd).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    Activity activity = (Activity) chain.getThisObject();
+                    if (chain.getArg(0) == home && activity.hasWindowFocus()) {
+                        updateHomeStatusBar(activity, hiddenOnHome, true);
+                    }
+                    return result;
+                }));
+        installed.add(hook(pause).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    updateHomeStatusBar((Activity) chain.getThisObject(), hiddenOnHome, false);
+                    return chain.proceed();
+                }));
+    }
+
+    private static void updateHomeStatusBar(Activity activity, Set<Activity> hiddenOnHome,
+            boolean hide) {
+        WindowInsetsController insets = activity.getWindow().getInsetsController();
+        if (insets == null) {
+            return;
+        }
+        if (hide && hiddenOnHome.add(activity)) {
+            insets.hide(WindowInsets.Type.statusBars());
+        } else if (!hide && hiddenOnHome.remove(activity)) {
+            insets.show(WindowInsets.Type.statusBars());
+        }
     }
 
     private void installIconCapacity(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
@@ -469,45 +692,89 @@ public final class TaskbarModule extends XposedModule {
         Field callbacksField = publicInstanceField(view, "mControllerCallbacks", callbacks);
         Field touchSize = publicInstanceField(view, "mIconTouchSize", int.class);
         Field margin = publicInstanceField(view, "mItemMarginLeftRight", int.class);
+        margin.setAccessible(true);
         Field startAligned = publicInstanceField(view, "mShouldTryStartAlign", boolean.class);
+        Class<?> container = Class.forName(taskbarPackage
+                + "customization.containers.TaskbarPinnedAppIconContainer", false, loader);
+        Field pinnedIcons = publicInstanceField(view, "mHotseatIconsContainer", container);
+        Field pinnedIconMargin = publicInstanceField(container, "itemMarginLeftRight", int.class);
         Method getProfile = instanceMethod(taskbar, "getDeviceProfile", profile);
         Method deviceProperties = instanceMethod(profile, "getDeviceProperties", properties);
         Method width = instanceMethod(properties, "getWidthPx", int.class);
+        Method layoutWidth = instanceMethod(view, "getIconLayoutWidth", int.class, int.class);
         Method bubbles = instanceMethod(callbacks, "getBubbleBarMaxCollapsedWidthIfVisible", float.class);
         Method maxIcons = instanceMethod(view, "calculateMaxNumIcons", int.class);
+        int preferredSlots = DEFAULT_APP_SLOTS + TASKBAR_CONTROL_SLOTS;
+
+        installed.add(hook(view.getDeclaredConstructor(Context.class, AttributeSet.class,
+                        int.class, int.class)).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    View bar = (View) chain.getThisObject();
+                    Object context = contextField.get(bar);
+                    if (!ownsTaskbar(context) || startAligned.getBoolean(bar)) {
+                        return result;
+                    }
+                    Display display = ((Context) context).getDisplay();
+                    int edge = taskbarEdgeClearance(display);
+                    if (edge < 0) {
+                        return result;
+                    }
+                    // Use the display's short side to keep native icon spacing consistent
+                    // in both orientations. Retain the original touch size and artwork.
+                    android.graphics.Point size = new android.graphics.Point();
+                    display.getRealSize(size);
+                    int shortSide = Math.min(size.x, size.y);
+                    int spare = shortSide - 2 * edge - preferredSlots * touchSize.getInt(bar);
+                    int originalMargin = margin.getInt(bar);
+                    if (spare >= 0 && originalMargin > spare / (2 * preferredSlots)) {
+                        int fittedMargin = spare / (2 * preferredSlots);
+                        Object pinned = pinnedIcons.get(bar);
+                        margin.setInt(bar, fittedMargin);
+                        pinnedIconMargin.setInt(pinned, fittedMargin);
+                    }
+                    return result;
+                }));
         requireDeoptimization(instanceMethod(view, "init", void.class, callbacks));
         requireDeoptimization(instanceMethod(view, "updateMaxNumIcons", boolean.class));
         installed.add(hook(maxIcons).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
-                    Object original = chain.proceed();
+                    int nativeCapacity = (int) chain.proceed();
                     View bar = (View) chain.getThisObject();
                     Object context = contextField.get(bar);
-                    if (!ownsTaskbar(context) || startAligned.getBoolean(bar)) {
-                        return original;
+                    if (!ownsTaskbar(context) || startAligned.getBoolean(bar)
+                            || nativeCapacity >= preferredSlots) {
+                        return nativeCapacity;
                     }
-                    Display display = ((Context) context).getDisplay();
-                    if (display == null) {
-                        return original;
+                    int edge = taskbarEdgeClearance(((Context) context).getDisplay());
+                    if (edge < 0) {
+                        return nativeCapacity;
                     }
-                    DisplayCutout cutout = display.getCutout();
-                    if (cutout != null && !cutout.getBoundingRectBottom().isEmpty()) {
-                        return original;
-                    }
-                    int edge = Math.round(8 * bar.getResources().getDisplayMetrics().density);
-                    if (cutout != null) {
-                        edge += Math.max(cutout.getSafeInsetLeft(), cutout.getSafeInsetRight());
-                    }
-                    edge += Math.max(0, (int) Math.ceil((float) bubbles.invoke(callbacksField.get(bar))));
+                    Object events = callbacksField.get(bar);
+                    edge += Math.max(0, (int) Math.ceil((float) bubbles.invoke(events)));
                     Object dimensions = deviceProperties.invoke(getProfile.invoke(context));
-                    int availableWidth = (int) width.invoke(dimensions) - 2 * edge;
-                    int touch = touchSize.getInt(bar);
-                    int cell = touch + 2 * Math.max(0, margin.getInt(bar));
-                    if (cell <= 0) {
-                        return original;
+                    int available = (int) width.invoke(dimensions) - 2 * edge;
+                    for (int slots = preferredSlots; slots > nativeCapacity; slots--) {
+                        if ((int) layoutWidth.invoke(bar, slots) <= available) {
+                            return slots;
+                        }
                     }
-                    // Account for All Apps and the divider as complete native cells.
-                    return Math.max((int) original, availableWidth / cell);
+                    return nativeCapacity;
                 }));
+    }
+
+    private static int taskbarEdgeClearance(Display display) {
+        if (display == null) {
+            return -1;
+        }
+        DisplayCutout cutout = display.getCutout();
+        if (cutout == null) {
+            return 0;
+        }
+        if (!cutout.getBoundingRectBottom().isEmpty()) {
+            return -1;
+        }
+        return Math.max(cutout.getSafeInsetLeft(), cutout.getSafeInsetRight());
     }
 
     private void installVisibility(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
@@ -564,6 +831,9 @@ public final class TaskbarModule extends XposedModule {
         Class<?> alarmListener = Class.forName(
                 taskbarPackage + "TaskbarStashController$$ExternalSyntheticLambda0", false, loader);
         Class<?> insets = Class.forName(taskbarPackage + "TaskbarInsetsController", false, loader);
+        Class<?> drag = Class.forName(taskbarPackage + "TaskbarDragController", false, loader);
+        Field dragController = publicInstanceField(controllers, "taskbarDragController", drag);
+        Method dragging = instanceMethod(drag, "isDragging", boolean.class);
         Field listenerStash = publicInstanceField(listener, "this$0", stash);
         Field targetStashed = publicInstanceField(listener, "val$isStashed", boolean.class);
         Field timeoutAlarm = publicInstanceField(stash, "mTimeoutAlarm", alarm);
@@ -597,7 +867,9 @@ public final class TaskbarModule extends XposedModule {
                     }
                     if (!preferences.getBoolean(AUTO_HIDE, true)
                             || Boolean.FALSE.equals(inApp.invoke(controller))
-                            || Boolean.TRUE.equals(stashedInApp.invoke(controller))) {
+                            || Boolean.TRUE.equals(stashedInApp.invoke(controller))
+                            || Boolean.TRUE.equals(dragging.invoke(dragController.get(
+                                    stashControllers.get(controller))))) {
                         cancelTimeout.invoke(controller);
                         return null;
                     }
@@ -625,7 +897,9 @@ public final class TaskbarModule extends XposedModule {
         installed.add(hook(onTimeout).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object controller = chain.getThisObject();
             if (ownsTaskbar(stashActivity.get(controller))
-                    && !preferences.getBoolean(AUTO_HIDE, true)) {
+                    && (!preferences.getBoolean(AUTO_HIDE, true)
+                            || Boolean.TRUE.equals(dragging.invoke(dragController.get(
+                                    stashControllers.get(controller)))))) {
                 return null;
             }
             return chain.proceed();
@@ -675,6 +949,28 @@ public final class TaskbarModule extends XposedModule {
             }
             return result;
         }));
+
+        Method dragStart = instanceMethod(taskbar, "onDragStart", void.class);
+        Method dragEnd = instanceMethod(taskbar, "onDragEnd", void.class);
+        installed.add(hook(dragStart).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object result = chain.proceed();
+            Object context = chain.getThisObject();
+            if (ownsTaskbar(context)) {
+                cancelTimeout.invoke(stashController.get(getControllers.invoke(context)));
+            }
+            return result;
+        }));
+        installed.add(hook(dragEnd).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object result = chain.proceed();
+            Object context = chain.getThisObject();
+            if (ownsTaskbar(context)) {
+                Object controller = stashController.get(getControllers.invoke(context));
+                if (Boolean.FALSE.equals(pending.invoke(timeoutAlarm.get(controller)))) {
+                    schedule.invoke(controller);
+                }
+            }
+            return result;
+        }));
     }
 
     private void installTransparency(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
@@ -707,6 +1003,82 @@ public final class TaskbarModule extends XposedModule {
                         strokePaint.setAlpha(strokeAlpha);
                     }
                 }));
+    }
+
+    private void installBubbleTap(ClassLoader loader, String taskbarPackage, Class<?> taskbar,
+            Class<?> stash, SharedPreferences preferences) throws ReflectiveOperationException {
+        Class<?> popup = Class.forName(taskbarPackage + "TaskbarPopupController", false, loader);
+        Class<?> shortcut = Class.forName(LAUNCHER_PACKAGE + ".popup.SystemShortcut", false, loader);
+        Class<?> factory = Class.forName(shortcut.getName() + "$Factory", false, loader);
+        Class<?> activity = Class.forName(LAUNCHER_PACKAGE + ".views.ActivityContext", false, loader);
+        Class<?> item = Class.forName(LAUNCHER_PACKAGE + ".model.data.ItemInfo", false, loader);
+        Class<?> icon = Class.forName(LAUNCHER_PACKAGE + ".BubbleTextView", false, loader);
+        Class<?> clickListener = Class.forName(
+                taskbar.getName() + "$$ExternalSyntheticLambda0", false, loader);
+        Class<?> controllers = Class.forName(taskbarPackage + "TaskbarControllers", false, loader);
+        Class<?> systemUi = Class.forName("com.android.quickstep.SystemUiProxy", false, loader);
+        Class<?> bubbles = Class.forName("com.android.wm.shell.bubbles.IBubbles", false, loader);
+        Field bubbleEndpoint = systemUi.getDeclaredField("bubbles");
+        if (bubbleEndpoint.getType() != bubbles || !IInterface.class.isAssignableFrom(bubbles)) {
+            throw new NoSuchFieldException("SystemUiProxy.bubbles");
+        }
+        bubbleEndpoint.setAccessible(true);
+        Field shortcutFactory = popup.getField("BUBBLE");
+        if (shortcutFactory.getType() != factory || !Modifier.isStatic(shortcutFactory.getModifiers())) {
+            throw new NoSuchFieldException("TaskbarPopupController.BUBBLE");
+        }
+        Object nativeFactory = shortcutFactory.get(null);
+        Method createShortcut = instanceMethod(factory, "getShortcut", shortcut,
+                activity, item, View.class);
+        Field itemType = publicInstanceField(item, "itemType", int.class);
+        Field user = publicInstanceField(item, "user", UserHandle.class);
+        Method isDisabled = instanceMethod(item, "isDisabled", boolean.class);
+        Method intent = instanceMethod(item, "getIntent", Intent.class);
+        Method supportsBubbles = instanceMethod(taskbar, "areAppBubblesSupported", boolean.class);
+        Method getControllers = instanceMethod(taskbar, "getControllers", controllers);
+        Field stashController = publicInstanceField(controllers, "taskbarStashController", stash);
+        Field proxy = publicInstanceField(stash, "mSystemUiProxy", systemUi);
+        Method nativeClick = instanceMethod(taskbar, "onTaskbarIconClicked", void.class, View.class);
+        Field resizeMode = ActivityInfo.class.getField("resizeMode");
+        Method resizable = ActivityInfo.class.getMethod("isResizeableMode", int.class);
+        requireDeoptimization(instanceMethod(clickListener, "onClick", void.class, View.class));
+
+        hook(nativeClick).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object context = chain.getThisObject();
+            View view = (View) chain.getArg(0);
+            if (!ownsTaskbar(context) || !preferences.getBoolean(BUBBLES_ON_TAP, false)
+                    || !icon.isInstance(view)) {
+                return chain.proceed();
+            }
+            Object entry = view.getTag();
+            // App icons only. Leave folders, deep shortcuts, app pairs and recent tasks native.
+            if (!item.isInstance(entry) || itemType.getInt(entry) != 0
+                    || !Process.myUserHandle().equals(user.get(entry))
+                    || Boolean.TRUE.equals(isDisabled.invoke(entry))
+                    || Boolean.FALSE.equals(supportsBubbles.invoke(context))) {
+                return chain.proceed();
+            }
+            Object stashing = stashController.get(getControllers.invoke(context));
+            IInterface endpoint = (IInterface) bubbleEndpoint.get(proxy.get(stashing));
+            Intent launch = (Intent) intent.invoke(entry);
+            if (endpoint == null || !endpoint.asBinder().isBinderAlive() || launch == null) {
+                return chain.proceed();
+            }
+            // The Shell request has no result. Use fullscreen when activity eligibility
+            // cannot be confirmed locally, including apps in another user profile.
+            PackageManager pm = ((Context) context).getPackageManager();
+            ResolveInfo resolved = pm.resolveActivity(launch, PackageManager.MATCH_DEFAULT_ONLY);
+            if (resolved == null || resolved.activityInfo == null || !resolved.activityInfo.enabled
+                    || Boolean.FALSE.equals(resizable.invoke(null, resizeMode.getInt(resolved.activityInfo)))) {
+                return chain.proceed();
+            }
+            Object nativeShortcut = createShortcut.invoke(nativeFactory, context, entry, view);
+            if (!(nativeShortcut instanceof View.OnClickListener click)) {
+                return chain.proceed();
+            }
+            click.onClick(view);
+            return null;
+        });
     }
 
     private void deoptimizeModeCallers(ClassLoader loader, Class<?> display, Class<?> properties,

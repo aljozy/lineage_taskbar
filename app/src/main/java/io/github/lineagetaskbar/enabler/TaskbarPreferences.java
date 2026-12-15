@@ -11,6 +11,7 @@ final class TaskbarPreferences {
     static final String TIMEOUT_SECONDS = "timeout_seconds";
     static final int DEFAULT_TIMEOUT_SECONDS = 5;
     static final int MAX_TIMEOUT_SECONDS = 300;
+    static final String BUBBLES_ON_TAP = "bubbles_on_tap";
     static final String TRANSPARENT = "transparent";
     static final String LOG_TAG = "LineageTaskbar";
 

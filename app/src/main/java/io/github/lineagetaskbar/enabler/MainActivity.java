@@ -2,6 +2,7 @@
 package io.github.lineagetaskbar.enabler;
 
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.AUTO_HIDE;
+import static io.github.lineagetaskbar.enabler.TaskbarPreferences.BUBBLES_ON_TAP;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.ENABLED;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.TRANSPARENT;
 import static io.github.lineagetaskbar.enabler.TaskbarPreferences.GROUP;
@@ -43,6 +44,7 @@ public final class MainActivity extends Activity {
     private Switch autoHide;
     private Button timeout;
     private Switch transparent;
+    private Switch bubblesOnTap;
     private Button restartLauncher;
     private boolean updatingSwitch;
 
@@ -79,6 +81,8 @@ public final class MainActivity extends Activity {
         timeout.setOnClickListener(view -> showTimeoutDialog());
         content.addView(timeout);
         transparent = addSwitch(content, R.string.transparent_taskbar, TRANSPARENT);
+        bubblesOnTap = addSwitch(content, R.string.bubbles_on_tap, BUBBLES_ON_TAP);
+        addText(content, 14).setText(R.string.bubbles_compatibility);
         addText(content, 14).setText(R.string.hide_reveal_taskbar);
 
         restartLauncher = new Button(this);
@@ -125,6 +129,7 @@ public final class MainActivity extends Activity {
         boolean checked = false;
         boolean auto = true;
         boolean clearBackground = false;
+        boolean bubbleTap = false;
         int seconds = TaskbarPreferences.DEFAULT_TIMEOUT_SECONDS;
         XposedService service = settings.service;
         try {
@@ -141,6 +146,7 @@ public final class MainActivity extends Activity {
                 checked = remote.getBoolean(ENABLED, false);
                 auto = remote.getBoolean(AUTO_HIDE, true);
                 clearBackground = remote.getBoolean(TRANSPARENT, false);
+                bubbleTap = remote.getBoolean(BUBBLES_ON_TAP, false);
                 seconds = TaskbarPreferences.timeoutSeconds(remote);
                 preferences = remote;
             }
@@ -153,6 +159,7 @@ public final class MainActivity extends Activity {
         enableTaskbar.setEnabled(supported && preferences != null);
         autoHide.setChecked(auto);
         transparent.setChecked(clearBackground);
+        bubblesOnTap.setChecked(bubbleTap);
         timeout.setText(getString(R.string.taskbar_timeout_value, seconds));
         updateDependentSettings();
         updatingSwitch = false;
@@ -175,6 +182,7 @@ public final class MainActivity extends Activity {
         boolean available = enableTaskbar.isEnabled() && enableTaskbar.isChecked();
         autoHide.setEnabled(available);
         transparent.setEnabled(available);
+        bubblesOnTap.setEnabled(available);
         timeout.setEnabled(available && autoHide.isChecked());
     }
 
@@ -185,7 +193,8 @@ public final class MainActivity extends Activity {
                     settings.record(enabled ? R.string.log_enabled : R.string.log_disabled);
                 }
                 updateDependentSettings();
-                feedback.setText(R.string.preference_saved);
+                feedback.setText(AUTO_HIDE.equals(key) || BUBBLES_ON_TAP.equals(key)
+                        ? R.string.preference_saved_live : R.string.preference_saved);
                 return;
             }
         } catch (RuntimeException error) {
@@ -230,7 +239,7 @@ public final class MainActivity extends Activity {
                         if (stored == preferences && stored.edit()
                                 .putInt(TaskbarPreferences.TIMEOUT_SECONDS, seconds).commit()) {
                             timeout.setText(getString(R.string.taskbar_timeout_value, seconds));
-                            feedback.setText(R.string.preference_saved);
+                            feedback.setText(R.string.preference_saved_live);
                             dialog.dismiss();
                             return;
                         }

@@ -82,3 +82,42 @@ The saved 12-second timeout was tested after a Trebuchet restart. The bar was op
 - Verified the signed 0.2.1 debug APK with APK Signature Scheme v2 and checked ZIP alignment. Its manifest requests zero permissions. Packaged Xposed metadata pins API 101 and scopes the module to `com.android.launcher3`. Its SHA-256 matches the 0.2.1 build above.
 - Confirmed the connected Galaga reports `arm64-v8a` and shows the 0.2.1 settings with Vector API 102. The live screenshot run captured the configuration controls. The taskbar comparison shows prior 0.2.0 verification captures. No new reboot, restart, scope, or app-layout test was performed.
 - Repeated the offline checks through the regenerated Gradle 8.13 wrapper. Its bootstrap JAR matched Gradle's published checksum. The distribution SHA-256 is pinned in the wrapper properties.
+
+## Alpha v3 inset investigation on Galaga
+
+Device A001 ran Android 17 (SDK 37) at 1080 × 2392 and 420 dpi. The portrait measurements below are bottom-edge frame thicknesses from WindowManager. A zero denotes an empty source frame.
+
+| Build and state | Navigation | Tappable | Mandatory gestures | Status bar |
+| --- | ---: | ---: | ---: | --- |
+| 0.3.0 enabled, Settings with transient bar visible | 264 px | 264 px | 84 px | Visible, 126 px |
+| 0.3.0 enabled, Flow with taskbar stashed | 0 px | 0 px | 84 px | Visible, 126 px |
+| 0.3.0 switched off, Settings and Flow in fresh Trebuchet process 6437 | 0 px | 0 px | 84 px | Visible, 126 px |
+| 0.3.1 enabled, Home with Trebuchet process 6842 | 0 px | 0 px | 84 px | Hidden |
+| 0.3.1 enabled, Settings with transient bar stashed | 0 px | 0 px | 84 px | Visible, 126 px |
+| 0.3.1 enabled, Settings after successful short swipe to reveal | 0 px | 0 px | 84 px | Visible, 126 px |
+| Revised 0.3.1 enabled, Settings with opaque pinned bar visible | 147 px | 147 px | 84 px | Visible |
+| Revised 0.3.1 enabled, Settings after divider tap hid opaque pinned bar | 0 px | 0 px | 84 px | Visible |
+
+- Flow 3.0.5 (20) crashed at 22:56:30.585 IST on 0.3.0 after the taskbar was revealed and Flow returned to the foreground. ADB recorded the reported exception. The device owner repeated the portrait switch with the module off in a fresh process and reported that Flow worked.
+- Switching off the module left the original PID 2521 active until the approved restart. PID 6437 reported `isTaskbarPresent:false` and `isTaskbarPresentInApps:false`. Process-local hook lifetime explains the difference between toggling the preference and starting a fresh process.
+- On 0.3.1, a short portrait swipe in Android Settings changed `mIsStashed` from true to false. The launcher cell (159 × 221 px), icon (147 px) and hotseat (242 px) matched the recorded stock metrics. The independent taskbar profile uses a 201 px bar height.
+- A controlled Settings test armed the 12,000 ms timeout at uptime 1,143,080 ms. The hide animation began 12,010 ms later and the stashed navigation and tappable sources stayed at 0 px.
+- The device owner repeated the portrait reveal-and-switch sequence on 0.3.1 and confirmed Flow worked. The ADB crash buffer contained no new Flow padding exception during the retest.
+- In Flow's fullscreen video at rotation 90°, WindowManager reported a 2392 × 1080 app window, navigation and tappable sources at 0 px, and an 84 px bottom gesture source. The first tested upward swipe changed Quickstep's gesture availability from false to true and `mIsStashed` from true to false. Pressing Back restored portrait. Opening the notification shade then produced the correct 1080 × 2392 display frame and a 126 px status-bar source. The screenshot showed an aligned clock, date, and status icons.
+- In portrait split screen with transparency on, Settings occupied `[0,0][1080,1183]` and Flow occupied `[0,1209][1080,2392]`. A short swipe revealed the bar. The taskbar navigation and tappable source frames remained empty, and its mandatory gesture source remained 84 px. No new Flow crash followed the test.
+- The first 0.3.1 build opened Messaging in the native Bubbles task over Settings. ADB confirmed that the bubble and its app window were visible and the taskbar navigation and tappable sources were empty. This tests native app-bubble floating windows. Freeform desktop windows remain untested.
+- With native Always show taskbar on and transparency enabled, Trebuchet reported a 147 px pinned bar and `mIsStashed=false`. Trebuchet and WindowManager both reported 0 px navigation, 0 px tappable and 84 px mandatory bottom gesture insets. A separate transient capture showed five dock slots and the two native controls fitting within the 1080 px screen.
+- In the first 0.3.1 build with transparency off and native pinning on, the navigation, tappable and mandatory bottom gesture sources were 147 px when the bar was visible. All three dropped to 0 px after tapping the divider. The zero mandatory gesture inset is different from the stock gesture geometry, so the revision retains the stock gesture source in opaque pinned mode too.
+- The first 0.3.1 build completed `assembleDebug` and `lintDebug` with zero lint errors and 50 warnings. `testDebugUnitTest` found no sources. Its signature matches the installed 0.3.0 signer. Its APK SHA-256 is `801f2171d4badc29a7bc7ed71309473dec2eef2701acbf668b370a6607ce6f7d`.
+- The revised 0.3.1 build passed the same build and lint checks with 50 warnings, verified against the same signer, and passed ZIP alignment. APK SHA-256 `ecc1e7390643f126eb8911d661a77dd4c1f4f59426aca7ab65e813afbcd29187`.
+- After the approved reboot, `sys.boot_completed=1` and Trebuchet PID 4369 loaded the matching installed APK. Both pinned and transient modes could be revealed. With the transient bar revealed, Flow returned to the foreground without a new padding exception and its bottom navigation, tappable, and mandatory gesture source thicknesses were 0, 0, and 84 px. The native mode was returned to transient using the divider menu before uninstall.
+- The approved uninstall removed the module APK. Fresh process 6528 reported no taskbar in apps, a visible Home status bar, and the stock 0 px navigation, 0 px tappable and 84 px bottom gesture frames. The launcher cell (159 × 221 px), icon (147 px) and hotseat (242 px) dimensions matched the baseline. The verified 0.3.1 APK then reinstalled successfully.
+- Remaining coverage includes reverse landscape, freeform desktop windows, and the exact numeric padding argument that Flow rejected.
+
+## December 15, 2026 · 0.3.2 landscape candidate
+
+- `assembleDebug` and `lintDebug` passed with 0 errors and 65 warnings. `testDebugUnitTest` had no sources. APK alignment and the signer match against installed 0.3.1 passed. SHA-256 `a7ce7f27f0616f0f84567c30d2a77993af13bf0bdecccd324a1702c213fe6928`.
+- On 0.3.1 in fullscreen Flow at 90°, a single 128 px upward swipe from the center of the bottom edge left the bar stashed. Two immediate swipes got past the immersive navigation gate. Slower separate swipes repeatedly returned to the gate.
+- After updating to 0.3.2 and restarting Trebuchet (PID 6073), the same single swipe changed `mIsStashed` from true to false with Flow remaining in front. Trebuchet reported a 2392 × 1080 px taskbar profile, a full-width 327 px window, a 201 px taskbar height, five hotseat icons, and zero exclusions. The native touch bounds changed from empty to `Rect(0, 63 - 2392, 327)` in taskbar window coordinates. Navigation and tappable app inset sources remained 0 px, the mandatory bottom gesture source was 84 px, and the edge gesture sources were 78 px on each side.
+- The final visual and input checks on 0.3.2 failed. WindowManager marked the window ready, but on 270° the screenshot showed only the status bar and InputDispatcher reported the taskbar surface at alpha 0 with `NOT_VISIBLE` after 1.25 seconds. The taskbar navigation leash had a zero insets hint and the reported source frame was empty. The follow-up must pass both a screenshot check and an actual icon tap.
+- 0.3.3 assembled, passed lint with 0 errors and 65 warnings, and passed ZIP alignment and signer matching. The unit test task had no sources. APK SHA-256 `1616d4a972c8b4a79c86dd5a98b7f1bad94ef678fef6535ab337003192530ea9`.

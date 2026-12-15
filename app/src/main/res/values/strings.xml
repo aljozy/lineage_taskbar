@@ -19,6 +19,9 @@
     <string name="xposed_remote_unavailable">This Xposed connection does not provide remote preferences.</string>
     <string name="xposed_read_failed">Could not read Xposed preferences. Reopen the app after checking the Xposed manager.</string>
     <string name="preference_failed">Could not save the taskbar preference.</string>
+    <string name="bubbles_on_tap">Open apps in bubbles on tap</string>
+    <string name="bubbles_compatibility">Uses the native Trebuchet bubble shortcut for eligible apps. Other taps launch normally.</string>
+    <string name="preference_saved_live">Preference saved.</string>
     <string name="preference_saved">Preference saved. Restart Trebuchet to apply it.</string>
     <string name="restart_message">Open Trebuchet app info, tap Force stop, then press Home to launch it again. If Force stop is unavailable, use the ADB commands in the project README.</string>
     <string name="open_app_info">Open App Info</string>

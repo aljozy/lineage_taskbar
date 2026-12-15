@@ -49,10 +49,10 @@ adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME
 
 ## Uninstallation and recovery
 
-- To restore stock behavior, turn off **Enable Taskbar** and restart Trebuchet as above. The stock phone profile and taskbar state returned after a fresh launcher session on the tested device.
+- To restore stock behavior, turn off **Enable Taskbar** and restart Trebuchet as above. The switch applies when Trebuchet next starts. The stock phone profile and taskbar state returned after a fresh launcher session on the tested device.
 - If Trebuchet crashes or still shows the taskbar, disable the module in Vector and start a fresh Trebuchet process. Existing hooks can remain active in the old process until it exits.
 - To uninstall, remove **LineageOS Taskbar Enabler** in Android Settings and restart Trebuchet. If the launcher is unstable and the manager is inaccessible, an already authorized ADB connection can remove the module with `adb uninstall io.github.lineagetaskbar.enabler`. Then restart Trebuchet using the commands above.
-- Uninstall plus a launcher restart restored the ROM’s behavior on 0.2.0. A full reboot was unnecessary in that test. Reboot and crash-loop recovery remain untested. Keep Trebuchet’s app data intact. Trebuchet itself saves choices made in its native **Always show taskbar** menu, and recovery leaves that preference intact.
+- On 0.3.1, uninstalling and starting a fresh launcher process restored the ROM’s behavior on Galaga. The installed module also loaded after a separate reboot. Crash-loop recovery remains untested. Keep Trebuchet’s app data intact. Trebuchet itself saves choices made in its native **Always show taskbar** menu, and recovery leaves that preference intact.
 
 ## Build from source
 
@@ -68,7 +68,7 @@ The debug-signed module is generated at `app/build/outputs/apk/debug/app-debug.a
 
 ## Known issues
 
-- A hidden pinned bar once left a bottom gap in Flow. A pinned-mode retest confirmed the inset was removed after hiding. Flow’s controls and Vector’s scope screen still need visual and touch verification, especially in transient mode.
+- A hidden pinned bar once left a bottom gap in Flow. A pinned-mode retest confirmed the inset was removed after hiding. In Alpha v3, restoring native transient inset sizing resolved the reproduced Flow 3.0.5 portrait crash when switching back after a reveal. See the device results for the tested modes and transitions.
 - A reported Gallery toolbar shift remains unconfirmed. The tested Gallery and Aves screens had no bottom taskbar reservation.
 - Rotation, the keyboard, full dark-theme readability, a fresh reinstall, and reboot recovery still need coverage. See [TEST_RESULTS.md](docs/TEST_RESULTS.md) for individual results.
 
