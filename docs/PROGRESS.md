@@ -59,3 +59,7 @@
 
 - `checkpoint/pre-home-status-bar` preserves the branch at `57d6389`. Reproduced the hidden Home status bar on 0.3.6 and traced it to the explicit Home-window hide hook from 0.3.1. Removed the Home hook and its bookkeeping in 0.3.7.
 - `checkpoint/home-status-bar-verified` tracks the validated 0.3.7 implementation. The signed APK is `app/build/outputs/apk/debug/app-debug.apk`. Galaga passed Home and immersive transitions, rotation, split-screen, bubbles, and stock recovery. The module and its original preferences were restored after reinstall. GitHub HTTPS still requires credentials for publication.
+
+## First stable release
+
+- `v0.3.7` marks the first stable release. The implementation and APK match the verified Home status bar checkpoint. The release commit updates the README for `main` and the measured device coverage.
