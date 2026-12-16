@@ -6,6 +6,11 @@
 - Keep taskbar changes in memory and scoped to taskbar-owned profiles and windows. Preserve the launcher’s grid, dock and saved data. Verify recovery in a fresh Trebuchet process.
 - Verify compatibility on the physical device before claiming it. Record unperformed or incomplete tests accurately.
 
+## Branch and release workflow
+
+- Use a temporary branch from `main` for each feature request or bug fix.
+- Merge verified changes into `main` and push stable builds from `main`.
+
 ## Session startup and checkpoints
 
 1. Read this file and `docs/PROGRESS.md`. Check `git status` and recent commits.

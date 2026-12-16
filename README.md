@@ -1,6 +1,6 @@
 # LineageOS Taskbar Enabler
 
-LineageOS Taskbar Enabler is an Xposed module that brings Trebuchet’s native taskbar to compatible LineageOS phones in gesture navigation. It was developed to make the launcher’s existing taskbar available in apps while preserving the phone’s Home layout, gesture-pill preference and global display configuration. Version **0.2.1 (Alpha v2)** is the current development build.
+LineageOS Taskbar Enabler is an Xposed module that brings Trebuchet’s native taskbar to compatible LineageOS phones in gesture navigation. It makes the launcher’s existing taskbar available in apps while preserving the phone’s Home layout, gesture-pill preference and global display configuration. **0.3.7** is the first stable version and was tested on Galaga.
 
 ## Features
 
@@ -8,7 +8,7 @@ LineageOS Taskbar Enabler is an Xposed module that brings Trebuchet’s native t
 - **Hide and reveal** by tapping the taskbar divider to hide the bar in an app and swiping slightly up from the bottom edge to reveal it, including with the gesture pill hidden.
 - **Native taskbar modes** start in pinned mode when Trebuchet has no saved choice. Long-press the divider to open Trebuchet’s **Always show taskbar** menu. Trebuchet remembers the choice.
 - **Automatically hide taskbar** enables the native idle timeout. The delay defaults to five seconds and can be set from 1 to 300 seconds. Android can extend it for accessibility. With auto-hide off, manual hiding and native system-driven stashing still apply.
-- **Transparent taskbar** clears the native background while keeping the icons, layout and touch targets. Trebuchet still reserves space in apps while the bar is visible.
+- **Transparent taskbar** clears the native background while keeping the icons, layout and touch targets. The transparent taskbar overlays app content.
 - **Dock icon capacity** uses the available width and native touch-target size. The number of displayed apps can vary with the dock contents, controls and cutouts.
 
 ![LineageOS Taskbar Enabler 0.2.1 settings with Vector API 102 connected, taskbar enabled, auto-hide at five seconds and transparency enabled](docs/screenshots/module-settings.png)
@@ -49,17 +49,17 @@ adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME
 
 ## Uninstallation and recovery
 
-- To restore stock behavior, turn off **Enable Taskbar** and restart Trebuchet as above. The stock phone profile and taskbar state returned after a fresh launcher session on the tested device.
+- To restore stock behavior, turn off **Enable Taskbar** and restart Trebuchet as above. The switch applies when Trebuchet next starts. The stock phone profile and taskbar state returned after a fresh launcher session on the tested device.
 - If Trebuchet crashes or still shows the taskbar, disable the module in Vector and start a fresh Trebuchet process. Existing hooks can remain active in the old process until it exits.
 - To uninstall, remove **LineageOS Taskbar Enabler** in Android Settings and restart Trebuchet. If the launcher is unstable and the manager is inaccessible, an already authorized ADB connection can remove the module with `adb uninstall io.github.lineagetaskbar.enabler`. Then restart Trebuchet using the commands above.
-- Uninstall plus a launcher restart restored the ROM’s behavior on 0.2.0. A full reboot was unnecessary in that test. Reboot and crash-loop recovery remain untested. Keep Trebuchet’s app data intact. Trebuchet itself saves choices made in its native **Always show taskbar** menu, and recovery leaves that preference intact.
+- On 0.3.1, uninstalling and starting a fresh launcher process restored the ROM’s behavior on Galaga. The installed module also loaded after a separate reboot. Crash-loop recovery remains untested. Keep Trebuchet’s app data intact. Trebuchet itself saves choices made in its native **Always show taskbar** menu, and recovery leaves that preference intact.
 
 ## Build from source
 
 Use **JDK 17** or a compatible newer JDK. The build was verified with JDK 21. Install Android SDK Platform **36** and Build Tools **36.0.0**, and set `ANDROID_HOME` to the Android SDK. Install SDK Platform-Tools if you need ADB. The checked-in Gradle Wrapper pins **Gradle 8.13** and its distribution SHA-256. The project uses Android Gradle Plugin **8.13.2**. A fresh build requires access to the wrapper distribution and the project’s Gradle repositories. Run these commands from a local checkout or clone the branch once it is published.
 
 ```sh
-git clone --branch alpha_v2 https://github.com/aljozy/lineage_taskbar.git
+git clone --branch main https://github.com/aljozy/lineage_taskbar.git
 cd lineage_taskbar
 ./gradlew --max-workers=2 --no-parallel assembleDebug
 ```
@@ -68,9 +68,9 @@ The debug-signed module is generated at `app/build/outputs/apk/debug/app-debug.a
 
 ## Known issues
 
-- A hidden pinned bar once left a bottom gap in Flow. A pinned-mode retest confirmed the inset was removed after hiding. Flow’s controls and Vector’s scope screen still need visual and touch verification, especially in transient mode.
+- A hidden pinned bar once left a bottom gap in Flow. A pinned-mode retest confirmed the inset was removed after hiding. In Alpha v3, restoring native transient inset sizing resolved the reproduced Flow 3.0.5 portrait crash when switching back after a reveal. See the device results for the tested modes and transitions.
 - A reported Gallery toolbar shift remains unconfirmed. The tested Gallery and Aves screens had no bottom taskbar reservation.
-- Rotation, the keyboard, full dark-theme readability, a fresh reinstall, and reboot recovery still need coverage. See [TEST_RESULTS.md](docs/TEST_RESULTS.md) for individual results.
+- Keyboard behavior and full dark-theme readability still need coverage. See [TEST_RESULTS.md](docs/TEST_RESULTS.md) for rotation and recovery results by version.
 
 ## Privacy
 
