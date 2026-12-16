@@ -63,3 +63,4 @@
 ## First stable release
 
 - `v0.3.7` marks the first stable release. The implementation and APK match the verified Home status bar checkpoint. The release commit updates the README for `main` and the measured device coverage.
+- Local `main` contains the stable release and the branch workflow in `AGENTS.md`. The signed APK still matches the checksum in [TEST_RESULTS.md](TEST_RESULTS.md). GitHub publication is pending authenticated Git access for `main` and `v0.3.7` and release asset upload for the APK.
